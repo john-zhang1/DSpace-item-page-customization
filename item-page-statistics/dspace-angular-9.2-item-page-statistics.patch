@@ -1,0 +1,659 @@
+diff --git a/src/app/core/data-services-map.ts b/src/app/core/data-services-map.ts
+index c9ebbc5..e233b83 100644
+--- a/src/app/core/data-services-map.ts
++++ b/src/app/core/data-services-map.ts
+@@ -51,6 +51,7 @@ import { ITEM } from './shared/item.resource-type';
+ import { ITEM_TYPE } from './shared/item-relationships/item-type.resource-type';
+ import { RELATIONSHIP } from './shared/item-relationships/relationship.resource-type';
+ import { RELATIONSHIP_TYPE } from './shared/item-relationships/relationship-type.resource-type';
++import { ITEM_STATISTICS } from './shared/item-statistics.resource-type';
+ import { LICENSE } from './shared/license.resource-type';
+ import { SITE } from './shared/site.resource-type';
+ import { VERSION } from './shared/version.resource-type';
+@@ -80,6 +81,7 @@ export const LAZY_DATA_SERVICES: LazyDataServicesMap = new Map([
+   [SYSTEMWIDEALERT.value, () => import('./data/system-wide-alert-data.service').then(m => m.SystemWideAlertDataService)],
+   [USAGE_REPORT.value, () => import('./statistics/usage-report-data.service').then(m => m.UsageReportDataService)],
+   [ACCESS_STATUS.value, () => import('./data/access-status-data.service').then(m => m.AccessStatusDataService)],
++  [ITEM_STATISTICS.value, () => import('./data/item-statistics-data.service').then(m => m.ItemStatisticsDataService)],
+   [COLLECTION.value, () => import('./data/collection-data.service').then(m => m.CollectionDataService)],
+   [CLAIMED_TASK.value, () => import('./tasks/claimed-task-data.service').then(m => m.ClaimedTaskDataService)],
+   [VOCABULARY_ENTRY.value, () => import('./data/href-only-data.service').then(m => m.HrefOnlyDataService)],
+diff --git a/src/app/core/data/item-statistics-data.service.spec.ts b/src/app/core/data/item-statistics-data.service.spec.ts
+new file mode 100644
+index 0000000..e256e28
+--- /dev/null
++++ b/src/app/core/data/item-statistics-data.service.spec.ts
+@@ -0,0 +1,82 @@
++import {
++  fakeAsync,
++  tick,
++} from '@angular/core/testing';
++import { Observable } from 'rxjs';
++
++import { hasNoValue } from '../../shared/empty.util';
++import { getMockRequestService } from '../../shared/mocks/request.service.mock';
++import { createSuccessfulRemoteDataObject$ } from '../../shared/remote-data.utils';
++import { HALEndpointServiceStub } from '../../shared/testing/hal-endpoint-service.stub';
++import { RemoteDataBuildService } from '../cache/builders/remote-data-build.service';
++import { ObjectCacheService } from '../cache/object-cache.service';
++import { Item } from '../shared/item.model';
++import { ItemStatisticsDataService } from './item-statistics-data.service';
++import { RemoteData } from './remote-data';
++import { GetRequest } from './request.models';
++import { RequestService } from './request.service';
++
++const url = 'fake-url';
++
++describe('ItemStatisticsDataService', () => {
++  let service: ItemStatisticsDataService;
++  let requestService: RequestService;
++  let rdbService: RemoteDataBuildService;
++  let objectCache: ObjectCacheService;
++  let halService: any;
++
++  const itemId = '8b3c613a-5a4b-438b-9686-be1d5b4a1c5a';
++  const mockItem: Item = Object.assign(new Item(), {
++    id: itemId,
++    name: 'test-item',
++    _links: {
++      statistics: {
++        href: `https://rest.api/items/${itemId}/statistics`,
++      },
++      self: {
++        href: `https://rest.api/items/${itemId}`,
++      },
++    },
++  });
++
++  describe('when the requests are successful', () => {
++    beforeEach(() => {
++      createService();
++    });
++
++    describe('when calling findItemStatisticsFor', () => {
++      let statistics$;
++
++      beforeEach(() => {
++        statistics$ = service.findItemStatisticsFor(mockItem);
++      });
++
++      it('should send a new GetRequest', fakeAsync(() => {
++        statistics$.subscribe();
++        tick();
++        expect(requestService.send).toHaveBeenCalledWith(jasmine.any(GetRequest), true);
++      }));
++    });
++  });
++
++  /**
++   * Create an ItemStatisticsDataService used for testing
++   * @param response$   Supply a RemoteData to be returned by the REST API (optional)
++   */
++  function createService(response$?: Observable<RemoteData<any>>) {
++    requestService = getMockRequestService();
++    let buildResponse$ = response$;
++    if (hasNoValue(response$)) {
++      buildResponse$ = createSuccessfulRemoteDataObject$({});
++    }
++    rdbService = jasmine.createSpyObj('rdbService', {
++      buildFromRequestUUID: buildResponse$,
++      buildSingle: buildResponse$,
++    });
++    objectCache = jasmine.createSpyObj('objectCache', {
++      remove: jasmine.createSpy('remove'),
++    });
++    halService = new HALEndpointServiceStub(url);
++    service = new ItemStatisticsDataService(requestService, rdbService, objectCache, halService);
++  }
++});
+diff --git a/src/app/core/data/item-statistics-data.service.ts b/src/app/core/data/item-statistics-data.service.ts
+new file mode 100644
+index 0000000..f9deb8b
+--- /dev/null
++++ b/src/app/core/data/item-statistics-data.service.ts
+@@ -0,0 +1,36 @@
++import { Injectable } from '@angular/core';
++import { Observable } from 'rxjs';
++
++import { RemoteDataBuildService } from '../cache/builders/remote-data-build.service';
++import { ObjectCacheService } from '../cache/object-cache.service';
++import { HALEndpointService } from '../shared/hal-endpoint.service';
++import { Item } from '../shared/item.model';
++import { ItemStatistics } from '../shared/item-statistics.model';
++import { BaseDataService } from './base/base-data.service';
++import { RemoteData } from './remote-data';
++import { RequestService } from './request.service';
++
++/**
++ * Data service responsible for retrieving the usage statistics summary of Items
++ */
++@Injectable({ providedIn: 'root' })
++export class ItemStatisticsDataService extends BaseDataService<ItemStatistics> {
++
++  constructor(
++    protected requestService: RequestService,
++    protected rdbService: RemoteDataBuildService,
++    protected objectCache: ObjectCacheService,
++    protected halService: HALEndpointService,
++  ) {
++    super('statistics', requestService, rdbService, objectCache, halService);
++  }
++
++  /**
++   * Returns {@link RemoteData} of {@link ItemStatistics} that is the usage
++   * statistics summary of the given item
++   * @param item Item we want the usage statistics summary of
++   */
++  findItemStatisticsFor(item: Item): Observable<RemoteData<ItemStatistics>> {
++    return this.findByHref(item._links.statistics.href);
++  }
++}
+diff --git a/src/app/core/provide-core.ts b/src/app/core/provide-core.ts
+index 0057c08..eeff750 100644
+--- a/src/app/core/provide-core.ts
++++ b/src/app/core/provide-core.ts
+@@ -60,6 +60,7 @@ import { ItemType } from './shared/item-relationships/item-type.model';
+ import { Relationship } from './shared/item-relationships/relationship.model';
+ import { RelationshipType } from './shared/item-relationships/relationship-type.model';
+ import { ItemRequest } from './shared/item-request.model';
++import { ItemStatistics } from './shared/item-statistics.model';
+ import { License } from './shared/license.model';
+ import { NonHierarchicalBrowseDefinition } from './shared/non-hierarchical-browse-definition';
+ import { Registration } from './shared/registration.model';
+@@ -173,6 +174,7 @@ export const models =
+     SubmissionAccessesModel,
+     QualityAssuranceSourceObject,
+     AccessStatusObject,
++    ItemStatistics,
+     ResearcherProfile,
+     OrcidQueue,
+     OrcidHistory,
+diff --git a/src/app/core/shared/item-statistics.model.ts b/src/app/core/shared/item-statistics.model.ts
+new file mode 100644
+index 0000000..55b43b4
+--- /dev/null
++++ b/src/app/core/shared/item-statistics.model.ts
+@@ -0,0 +1,59 @@
++import {
++  autoserialize,
++  deserialize,
++} from 'cerialize';
++
++import { typedObject } from '../cache/builders/build-decorators';
++import { CacheableObject } from '../cache/cacheable-object.model';
++import { excludeFromEquals } from '../utilities/equals.decorators';
++import { HALLink } from './hal-link.model';
++import { ITEM_STATISTICS } from './item-statistics.resource-type';
++import { ResourceType } from './resource-type';
++
++/**
++ * A summary of the usage statistics (views and downloads) of a single Item,
++ * exposed at /api/core/items/{uuid}/statistics
++ */
++@typedObject
++export class ItemStatistics implements CacheableObject {
++  static type = ITEM_STATISTICS;
++
++  /**
++   * The type for this ItemStatistics
++   */
++  @excludeFromEquals
++  @autoserialize
++  type: ResourceType;
++
++  /**
++   * The UUID of the Item these statistics belong to
++   */
++  @autoserialize
++  id: string;
++
++  /**
++   * The total number of views (page visits) of the Item
++   */
++  @autoserialize
++  totalViews: number;
++
++  /**
++   * The total number of downloads of the Item's bitstreams
++   */
++  @autoserialize
++  totalDownloads: number;
++
++  /**
++   * The number of views of the Item over the last month
++   */
++  @autoserialize
++  lastMonthViews: number;
++
++  /**
++   * The {@link HALLink}s for this ItemStatistics
++   */
++  @deserialize
++  _links: {
++    self: HALLink;
++  };
++}
+diff --git a/src/app/core/shared/item-statistics.resource-type.ts b/src/app/core/shared/item-statistics.resource-type.ts
+new file mode 100644
+index 0000000..042221d
+--- /dev/null
++++ b/src/app/core/shared/item-statistics.resource-type.ts
+@@ -0,0 +1,9 @@
++import { ResourceType } from './resource-type';
++
++/**
++ * The resource type for the usage statistics summary of an Item
++ *
++ * Needs to be in a separate file to prevent circular
++ * dependencies in webpack.
++ */
++export const ITEM_STATISTICS = new ResourceType('itemstatistics');
+diff --git a/src/app/core/shared/item.model.ts b/src/app/core/shared/item.model.ts
+index d6066f0..74ac158 100644
+--- a/src/app/core/shared/item.model.ts
++++ b/src/app/core/shared/item.model.ts
+@@ -33,6 +33,8 @@ import { HandleObject } from './handle-object.model';
+ import { ITEM } from './item.resource-type';
+ import { Relationship } from './item-relationships/relationship.model';
+ import { RELATIONSHIP } from './item-relationships/relationship.resource-type';
++import { ItemStatistics } from './item-statistics.model';
++import { ITEM_STATISTICS } from './item-statistics.resource-type';
+ import { Version } from './version.model';
+ import { VERSION } from './version.resource-type';
+ 
+@@ -88,6 +90,7 @@ export class Item extends DSpaceObject implements ChildHALResource, HandleObject
+     thumbnail: HALLink;
+     accessStatus: HALLink;
+     identifiers: HALLink;
++    statistics: HALLink;
+     self: HALLink;
+   };
+ 
+@@ -140,6 +143,13 @@ export class Item extends DSpaceObject implements ChildHALResource, HandleObject
+   @link(IDENTIFIERS, false, 'identifiers')
+   identifiers?: Observable<RemoteData<IdentifierData>>;
+ 
++  /**
++   * The usage statistics summary for this Item
++   * Will be undefined unless the statistics {@link HALLink} has been resolved.
++   */
++  @link(ITEM_STATISTICS, false, 'statistics')
++  statistics?: Observable<RemoteData<ItemStatistics>>;
++
+   /**
+    * Method that returns as which type of object this object should be rendered
+    */
+diff --git a/src/assets/i18n/en.json5 b/src/assets/i18n/en.json5
+index c0b620d..530e559 100644
+--- a/src/assets/i18n/en.json5
++++ b/src/assets/i18n/en.json5
+@@ -2945,6 +2945,10 @@
+ 
+   "item.page.subject": "Keywords",
+ 
++  "item.page.statistics.total-views": "Total Views",
++
++  "item.page.statistics.total-downloads": "Total Downloads",
++
+   "item.page.uri": "URI",
+ 
+   "item.page.bitstreams.view-more": "Show more",
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/statistics-field/statistics-field.component.html b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/statistics-field/statistics-field.component.html
+new file mode 100644
+index 0000000..4e1d12f
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/statistics-field/statistics-field.component.html
+@@ -0,0 +1,16 @@
++<div class="item-page-field">
++    @if (statistics$ | async; as statsRD) {
++        @if (statsRD.hasSucceeded && statsRD.payload) {
++            <ul class="list-unstyled item-statistics mb-3">
++                <li>
++                    <span class="fw-bold">{{"item.page.statistics.total-views" | translate}}:</span>
++                    {{ statsRD.payload.totalViews }}
++                </li>
++                <li>
++                    <span class="fw-bold">{{"item.page.statistics.total-downloads" | translate}}:</span>
++                    {{ statsRD.payload.totalDownloads }}
++                </li>
++            </ul>
++        }
++    }
++</div>
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/statistics-field/statistics-field.component.spec.ts b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/statistics-field/statistics-field.component.spec.ts
+new file mode 100644
+index 0000000..b88bd08
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/statistics-field/statistics-field.component.spec.ts
+@@ -0,0 +1,67 @@
++import {
++  ComponentFixture,
++  TestBed,
++} from '@angular/core/testing';
++import { By } from '@angular/platform-browser';
++import { TranslateModule } from '@ngx-translate/core';
++
++import { ItemStatisticsDataService } from '../../../../../../../../app/core/data/item-statistics-data.service';
++import { Item } from '../../../../../../../../app/core/shared/item.model';
++import { ItemStatistics } from '../../../../../../../../app/core/shared/item-statistics.model';
++import {
++  createFailedRemoteDataObject$,
++  createSuccessfulRemoteDataObject$,
++} from '../../../../../../../../app/shared/remote-data.utils';
++import { StatisticsFieldComponent } from './statistics-field.component';
++
++describe('StatisticsFieldComponent', () => {
++  let fixture: ComponentFixture<StatisticsFieldComponent>;
++  let service: jasmine.SpyObj<ItemStatisticsDataService>;
++
++  const item: Item = Object.assign(new Item(), {
++    _links: {
++      self: { href: 'https://rest.api/items/item-id' },
++      statistics: { href: 'https://rest.api/items/item-id/statistics' },
++    },
++  });
++  const statistics = Object.assign(new ItemStatistics(), { totalViews: 123, totalDownloads: 45 });
++
++  const counts = () => fixture.debugElement.queryAll(By.css('.item-statistics li'));
++
++  beforeEach(async () => {
++    service = jasmine.createSpyObj('ItemStatisticsDataService', {
++      findItemStatisticsFor: createSuccessfulRemoteDataObject$(statistics),
++    });
++    await TestBed.configureTestingModule({
++      imports: [TranslateModule.forRoot(), StatisticsFieldComponent],
++      providers: [
++        { provide: ItemStatisticsDataService, useValue: service },
++      ],
++    }).compileComponents();
++  });
++
++  function init(inputs: Partial<StatisticsFieldComponent> = {}) {
++    fixture = TestBed.createComponent(StatisticsFieldComponent);
++    Object.assign(fixture.componentInstance, { item }, inputs);
++    fixture.detectChanges();
++  }
++
++  it('should show the total views and downloads', () => {
++    init();
++    expect(counts().length).toBe(2);
++    expect(counts()[0].nativeElement.textContent).toContain('123');
++    expect(counts()[1].nativeElement.textContent).toContain('45');
++  });
++
++  it('should show no counts when the request fails', () => {
++    service.findItemStatisticsFor.and.returnValue(createFailedRemoteDataObject$('Unauthorized', 401));
++    init();
++    expect(counts().length).toBe(0);
++  });
++
++  it('should show no counts when the REST API does not offer the statistics link', () => {
++    init({ item: Object.assign(new Item(), { _links: { self: { href: 'x' } } }) });
++    expect(counts().length).toBe(0);
++    expect(service.findItemStatisticsFor).not.toHaveBeenCalled();
++  });
++});
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/statistics-field/statistics-field.component.ts b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/statistics-field/statistics-field.component.ts
+new file mode 100644
+index 0000000..bbc689c
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/statistics-field/statistics-field.component.ts
+@@ -0,0 +1,47 @@
++import { AsyncPipe } from '@angular/common';
++import {
++  Component,
++  Input,
++  OnInit,
++} from '@angular/core';
++import { TranslateModule } from '@ngx-translate/core';
++import { Observable } from 'rxjs';
++
++import { ItemStatisticsDataService } from '../../../../../../../../app/core/data/item-statistics-data.service';
++import { RemoteData } from '../../../../../../../../app/core/data/remote-data';
++import { Item } from '../../../../../../../../app/core/shared/item.model';
++import { ItemStatistics } from '../../../../../../../../app/core/shared/item-statistics.model';
++import { hasValue } from '../../../../../../../../app/shared/empty.util';
++
++/**
++ * The Total Views / Total Downloads counts of an item on its item page.
++ */
++@Component({
++  selector: 'ds-statistics-field',
++  templateUrl: './statistics-field.component.html',
++  imports: [
++    AsyncPipe,
++    TranslateModule,
++  ],
++})
++export class StatisticsFieldComponent implements OnInit {
++
++  @Input() item: Item;
++
++  /**
++   * The usage statistics summary (views and downloads) of the item,
++   * retrieved from the statistics link of the item
++   */
++  statistics$: Observable<RemoteData<ItemStatistics>>;
++
++  constructor(
++    protected itemStatisticsService: ItemStatisticsDataService,
++  ) {
++  }
++
++  ngOnInit(): void {
++    if (hasValue(this.item?._links?.statistics)) {
++      this.statistics$ = this.itemStatisticsService.findItemStatisticsFor(this.item);
++    }
++  }
++}
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.html b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.html
+new file mode 100644
+index 0000000..f4a6a21
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.html
+@@ -0,0 +1,113 @@
++@if (showBackButton$ | async) {
++  <ds-results-back-button [back]="back"></ds-results-back-button>
++}
++@if (iiifEnabled) {
++  <div class="row">
++    <div class="col-12">
++      <ds-mirador-viewer id="iiif-viewer"
++        [object]="object"
++        [searchable]="iiifSearchEnabled"
++        [query]="iiifQuery$ | async">
++      </ds-mirador-viewer>
++    </div>
++  </div>
++}
++
++<div class="d-flex flex-row">
++  <ds-item-page-title-field [item]="object" class="me-auto">
++  </ds-item-page-title-field>
++  <ds-dso-edit-menu></ds-dso-edit-menu>
++</div>
++<div class="row">
++  <div class="col-12 col-md-4">
++    @if (!(mediaViewer.image || mediaViewer.video)) {
++      <ds-metadata-field-wrapper [hideIfNoTextContent]="false">
++        <ds-thumbnail [thumbnail]="object?.thumbnail | async"></ds-thumbnail>
++      </ds-metadata-field-wrapper>
++    }
++    @if (mediaViewer.image || mediaViewer.video) {
++      <div class="mb-2">
++        <ds-media-viewer [item]="object"></ds-media-viewer>
++      </div>
++    }
++    <ds-statistics-field [item]="object"></ds-statistics-field>
++    <ds-item-page-file-section [item]="object"></ds-item-page-file-section>
++    <ds-item-page-date-field [item]="object"></ds-item-page-date-field>
++    <ds-metadata-representation-list class="ds-item-page-mixed-author-field"
++      [parentItem]="object"
++      [itemType]="'Person'"
++      [metadataFields]="['dc.contributor.author', 'dc.creator']"
++      [label]="'item.page.authors' | translate">
++    </ds-metadata-representation-list>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['journal.title']"
++      [label]="'item.page.journal-title'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['journal.identifier.issn']"
++      [label]="'item.page.journal-issn'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['journalvolume.identifier.name']"
++      [label]="'item.page.volume-title'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.publisher']"
++      [label]="'item.page.publisher'">
++    </ds-generic-item-page-field>
++  </div>
++  <div class="col-12 col-md-6">
++    <ds-item-page-abstract-field [item]="object"></ds-item-page-abstract-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.description']"
++      [label]="'item.page.description'">
++    </ds-generic-item-page-field>
++
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.subject']"
++      [separator]="', '"
++      [label]="'item.page.subject'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.identifier.citation']"
++      [label]="'item.page.citation'">
++    </ds-generic-item-page-field>
++    @if (geospatialItemPageFieldsEnabled) {
++      <ds-geospatial-item-page-field [item]="object"
++                                     [label]="'item.page.places'"
++                                     [pointFields]="['dcterms.spatial']"
++                                     [bboxFields]="['dcterms.spatial']"
++                                     [cluster]="true"
++      >
++      </ds-geospatial-item-page-field>
++    }
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['dc.identifier.uri']"
++      [label]="'item.page.uri'">
++    </ds-item-page-uri-field>
++    <ds-item-page-collections [item]="object"></ds-item-page-collections>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['coar.notify.endorsedBy']"
++      [label]="'item.page.endorsement'">
++    </ds-item-page-uri-field>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['datacite.relation.isReviewedBy']"
++      [label]="'item.page.review'">
++    </ds-item-page-uri-field>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['datacite.relation.isSupplementedBy']"
++      [label]="'item.page.supplemented'">
++    </ds-item-page-uri-field>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['datacite.relation.isReferencedBy']"
++      [label]="'item.page.referenced'">
++    </ds-item-page-uri-field>
++    <ds-item-page-cc-license-field [item]="object" [variant]="'full'">
++    </ds-item-page-cc-license-field>
++    <div>
++      <a class="btn btn-outline-primary" [routerLink]="[itemPageRoute + '/full']" role="button" role="button" tabindex="0">
++        <i class="fas fa-info-circle"></i> {{"item.page.link.full" | translate}}
++      </a>
++    </div>
++  </div>
++</div>
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.ts b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.ts
+new file mode 100644
+index 0000000..7cb3bb9
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.ts
+@@ -0,0 +1,64 @@
++import { AsyncPipe } from '@angular/common';
++import {
++  ChangeDetectionStrategy,
++  Component,
++} from '@angular/core';
++import { RouterLink } from '@angular/router';
++import { TranslateModule } from '@ngx-translate/core';
++
++import { Context } from '../../../../../../../app/core/shared/context.model';
++import { Item } from '../../../../../../../app/core/shared/item.model';
++import { ViewMode } from '../../../../../../../app/core/shared/view-mode.model';
++import { CollectionsComponent } from '../../../../../../../app/item-page/field-components/collections/collections.component';
++import { ThemedMediaViewerComponent } from '../../../../../../../app/item-page/media-viewer/themed-media-viewer.component';
++import { MiradorViewerComponent } from '../../../../../../../app/item-page/mirador-viewer/mirador-viewer.component';
++import { ThemedFileSectionComponent } from '../../../../../../../app/item-page/simple/field-components/file-section/themed-file-section.component';
++import { ItemPageAbstractFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/abstract/item-page-abstract-field.component';
++import { ItemPageCcLicenseFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/cc-license/item-page-cc-license-field.component';
++import { ItemPageDateFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/date/item-page-date-field.component';
++import { GenericItemPageFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/generic/generic-item-page-field.component';
++import { GeospatialItemPageFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/geospatial/geospatial-item-page-field.component';
++import { ThemedItemPageTitleFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/title/themed-item-page-field.component';
++import { ItemPageUriFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/uri/item-page-uri-field.component';
++import { UntypedItemComponent as BaseComponent } from '../../../../../../../app/item-page/simple/item-types/untyped-item/untyped-item.component';
++import { ThemedMetadataRepresentationListComponent } from '../../../../../../../app/item-page/simple/metadata-representation-list/themed-metadata-representation-list.component';
++import { DsoEditMenuComponent } from '../../../../../../../app/shared/dso-page/dso-edit-menu/dso-edit-menu.component';
++import { MetadataFieldWrapperComponent } from '../../../../../../../app/shared/metadata-field-wrapper/metadata-field-wrapper.component';
++import { listableObjectComponent } from '../../../../../../../app/shared/object-collection/shared/listable-object/listable-object.decorator';
++import { ThemedResultsBackButtonComponent } from '../../../../../../../app/shared/results-back-button/themed-results-back-button.component';
++import { ThemedThumbnailComponent } from '../../../../../../../app/thumbnail/themed-thumbnail.component';
++import { StatisticsFieldComponent } from './statistics-field/statistics-field.component';
++
++@listableObjectComponent(Item, ViewMode.StandalonePage, Context.Any, 'dspace')
++@Component({
++  selector: 'ds-untyped-item',
++  styleUrls: [
++    '../../../../../../../app/item-page/simple/item-types/untyped-item/untyped-item.component.scss',
++  ],
++  templateUrl: './untyped-item.component.html',
++  changeDetection: ChangeDetectionStrategy.OnPush,
++  imports: [
++    AsyncPipe,
++    CollectionsComponent,
++    DsoEditMenuComponent,
++    GenericItemPageFieldComponent,
++    GeospatialItemPageFieldComponent,
++    ItemPageAbstractFieldComponent,
++    ItemPageCcLicenseFieldComponent,
++    ItemPageDateFieldComponent,
++    ItemPageUriFieldComponent,
++    MetadataFieldWrapperComponent,
++    MiradorViewerComponent,
++    RouterLink,
++    StatisticsFieldComponent,
++    ThemedFileSectionComponent,
++    ThemedItemPageTitleFieldComponent,
++    ThemedMediaViewerComponent,
++    ThemedMetadataRepresentationListComponent,
++    ThemedResultsBackButtonComponent,
++    ThemedThumbnailComponent,
++    TranslateModule,
++  ],
++})
++export class UntypedItemComponent extends BaseComponent {
++}
+diff --git a/src/themes/dspace/eager-theme.module.ts b/src/themes/dspace/eager-theme.module.ts
+index 233b08c..6117263 100644
+--- a/src/themes/dspace/eager-theme.module.ts
++++ b/src/themes/dspace/eager-theme.module.ts
+@@ -5,13 +5,16 @@ import { RootModule } from '../../app/root.module';
+ import { HeaderComponent } from './app/header/header.component';
+ import { HeaderNavbarWrapperComponent } from './app/header-nav-wrapper/header-navbar-wrapper.component';
+ import { HomeNewsComponent } from './app/home-page/home-news/home-news.component';
++import { UntypedItemComponent } from './app/item-page/simple/item-types/untyped-item/untyped-item.component';
+ import { NavbarComponent } from './app/navbar/navbar.component';
+ 
+ /**
+  * Add components that use a custom decorator to ENTRY_COMPONENTS as well as DECLARATIONS.
+  * This will ensure that decorator gets picked up when the app loads
+  */
+-const ENTRY_COMPONENTS = [];
++const ENTRY_COMPONENTS = [
++  UntypedItemComponent,
++];
+ 
+ const DECLARATIONS = [
+   ...ENTRY_COMPONENTS,

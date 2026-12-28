@@ -1,0 +1,585 @@
+diff --git a/src/assets/i18n/en.json5 b/src/assets/i18n/en.json5
+index c0b620d..e66677b 100644
+--- a/src/assets/i18n/en.json5
++++ b/src/assets/i18n/en.json5
+@@ -3073,6 +3073,22 @@
+ 
+   "item.preview.dc.description": "Description",
+ 
++  "item.share.group": "Share this item",
++
++  "item.share.native": "Share",
++
++  "item.share.x": "X",
++
++  "item.share.linkedin": "LinkedIn",
++
++  "item.share.facebook": "Facebook",
++
++  "item.share.email": "Email",
++
++  "item.share.copy": "Copy link",
++
++  "item.share.copied": "Copied",
++
+   "item.select.confirm": "Confirm selected",
+ 
+   "item.select.empty": "No items to show",
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/social-share/item-social-share.component.spec.ts b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/social-share/item-social-share.component.spec.ts
+new file mode 100644
+index 0000000..7236aca
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/social-share/item-social-share.component.spec.ts
+@@ -0,0 +1,114 @@
++import {
++  ComponentFixture,
++  fakeAsync,
++  TestBed,
++  tick,
++} from '@angular/core/testing';
++import { TranslateModule } from '@ngx-translate/core';
++
++import { Item } from '../../../../../../../../app/core/shared/item.model';
++import { ItemSocialShareComponent } from './item-social-share.component';
++
++const HANDLE_URL = 'https://hdl.handle.net/11244/338022';
++
++function item(uris: string[], handle?: string): Item {
++  const values = (list: string[]) => list
++    .map((value) => ({ value, language: null, authority: null, confidence: -1, place: 0 }));
++  return Object.assign(new Item(), {
++    handle,
++    metadata: { 'dc.title': values(['Salt & "Soil"']), 'dc.identifier.uri': values(uris) },
++  });
++}
++
++describe('ItemSocialShareComponent', () => {
++  let fixture: ComponentFixture<ItemSocialShareComponent>;
++
++  function create(forItem: Item): HTMLElement {
++    TestBed.configureTestingModule({ imports: [TranslateModule.forRoot(), ItemSocialShareComponent] });
++    fixture = TestBed.createComponent(ItemSocialShareComponent);
++    fixture.componentRef.setInput('item', forItem);
++    fixture.detectChanges();
++    return fixture.nativeElement;
++  }
++
++  /** Give the browser's navigator a property for one test. */
++  function stubNavigator(key: 'share' | 'clipboard', value: unknown) {
++    Object.defineProperty(navigator, key, { value, configurable: true });
++  }
++
++  afterEach(() => {
++    delete (navigator as any).share;
++    delete (navigator as any).clipboard;
++  });
++
++  it('offers X, LinkedIn, Facebook and email links with the encoded handle and title', () => {
++    const links = Array.from(create(item([HANDLE_URL])).querySelectorAll('a'));
++    const url = encodeURIComponent(HANDLE_URL);
++    const title = encodeURIComponent('Salt & "Soil"');
++    expect(links.map((a) => a.getAttribute('href'))).toEqual([
++      `https://x.com/intent/post?url=${url}&text=${title}`,
++      `https://www.linkedin.com/sharing/share-offsite/?url=${url}`,
++      `https://www.facebook.com/sharer/sharer.php?u=${url}`,
++      `mailto:?subject=${title}&body=${title}%0A%0A${url}`,
++    ]);
++    expect(links.every((a) => a.target === '_blank' && a.rel.includes('noopener'))).toBeTrue();
++  });
++
++  [
++    'http://hdl.handle.net/11244/338022',
++    'https://repository.example.org/handle/11244/338022',
++    'https://repository.example.org//handle/11244/338022',
++    'https://repository.example.org/11244/338022',
++  ].forEach((uri) => it(`normalises ${uri}`, () => {
++    create(item([uri]));
++    expect(fixture.componentInstance.shareUrl).toBe(HANDLE_URL);
++  }));
++
++  it('never shares a DOI', () => {
++    create(item(['https://doi.org/10.1234/abc', HANDLE_URL]));
++    expect(fixture.componentInstance.shareUrl).toBe(HANDLE_URL);
++  });
++
++  it('prefers the item\'s own handle when the metadata names several', () => {
++    create(item(['https://hdl.handle.net/11244/1', HANDLE_URL], '11244/338022'));
++    expect(fixture.componentInstance.shareUrl).toBe(HANDLE_URL);
++  });
++
++  it('falls back to the item\'s own handle', () => {
++    create(item([], '11244/338022'));
++    expect(fixture.componentInstance.shareUrl).toBe(HANDLE_URL);
++  });
++
++  it('shows nothing for an item without a handle', () => {
++    expect(create(item([])).querySelector('.item-social-share')).toBeNull();
++  });
++
++  it('adds a native share button, next to the links, only when the browser supports it', () => {
++    stubNavigator('share', undefined);
++    expect(create(item([HANDLE_URL])).querySelector('.fa-share-nodes')).toBeNull();
++
++    TestBed.resetTestingModule();
++    const share = jasmine.createSpy('share').and.rejectWith(new DOMException('cancelled', 'AbortError'));
++    stubNavigator('share', share);
++    const el = create(item([HANDLE_URL]));
++    expect(el.querySelectorAll('a').length).toBe(4);
++    el.querySelector<HTMLElement>('.fa-share-nodes').closest('button').click();
++    expect(share).toHaveBeenCalledOnceWith({ title: 'Salt & "Soil"', url: HANDLE_URL });
++  });
++
++  it('copies the link and confirms it for two seconds', fakeAsync(() => {
++    const writeText = jasmine.createSpy('writeText').and.returnValue(Promise.resolve());
++    stubNavigator('clipboard', { writeText });
++    const el = create(item([HANDLE_URL]));
++    const status = () => {
++      fixture.detectChanges();
++      return el.querySelector('[role="status"]').textContent.trim();
++    };
++    el.querySelector<HTMLElement>('.fa-link').closest('button').click();
++    tick();
++    expect(writeText).toHaveBeenCalledOnceWith(HANDLE_URL);
++    expect(status()).toBe('item.share.copied');
++    tick(2000);
++    expect(status()).toBe('');
++  }));
++});
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/social-share/item-social-share.component.ts b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/social-share/item-social-share.component.ts
+new file mode 100644
+index 0000000..b5de2bc
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/social-share/item-social-share.component.ts
+@@ -0,0 +1,219 @@
++import {
++  DOCUMENT,
++  isPlatformBrowser,
++} from '@angular/common';
++import {
++  ChangeDetectionStrategy,
++  ChangeDetectorRef,
++  Component,
++  Inject,
++  Input,
++  OnInit,
++  PLATFORM_ID,
++} from '@angular/core';
++import { TranslateModule } from '@ngx-translate/core';
++
++import { Item } from '../../../../../../../../app/core/shared/item.model';
++import { MetadataFieldWrapperComponent } from '../../../../../../../../app/shared/metadata-field-wrapper/metadata-field-wrapper.component';
++
++interface ShareTarget {
++  key: string;   // i18n suffix (item.share.<key>) — also handy for click tracking
++  icon: string;  // Font Awesome classes
++  href: string;  // fully-built share URL
++}
++
++/** The share targets, in display order. `url` and `title` are already URI-encoded. */
++const SHARE_PLATFORMS: { key: string, icon: string, href: (url: string, title: string) => string }[] = [
++  {
++    key: 'x',
++    icon: 'fab fa-x-twitter',
++    href: (u, t) => `https://x.com/intent/post?url=${u}&text=${t}`,
++  },
++  {
++    key: 'linkedin',
++    icon: 'fab fa-linkedin-in',
++    href: (u) => `https://www.linkedin.com/sharing/share-offsite/?url=${u}`,
++  },
++  {
++    key: 'facebook',
++    icon: 'fab fa-facebook-f',
++    href: (u) => `https://www.facebook.com/sharer/sharer.php?u=${u}`,
++  },
++  {
++    key: 'email',
++    icon: 'fas fa-envelope',
++    href: (u, t) => `mailto:?subject=${t}&body=${t}%0A%0A${u}`,
++  },
++];
++
++@Component({
++  selector: 'ds-item-social-share',
++  imports: [
++    MetadataFieldWrapperComponent,
++    TranslateModule,
++  ],
++  changeDetection: ChangeDetectionStrategy.OnPush,
++  // ds-metadata-field-wrapper only supplies a bottom margin, and the preceding
++  // "Full item page" button has none — without this the label sits flush against it.
++  styles: [`
++    :host {
++      display: block;
++      margin-top: 1.5rem;
++    }
++  `],
++  template: `
++    @if (shareUrl) {
++    <ds-metadata-field-wrapper [label]="'item.share.group' | translate"
++                               [hideIfNoTextContent]="false">
++    <div class="item-social-share d-flex flex-wrap align-items-center gap-2"
++         role="group"
++         [attr.aria-label]="'item.share.group' | translate">
++
++      <!--
++        The platform buttons always render. The native share sheet is an extra
++        button, never a replacement: Chrome/Edge/Safari all expose
++        navigator.share, so making it exclusive hid X/LinkedIn/Facebook/Email
++        everywhere except Firefox desktop.
++      -->
++      @for (target of targets; track target.key) {
++        <a class="btn btn-outline-secondary btn-sm"
++           [href]="target.href"
++           target="_blank"
++           rel="noopener noreferrer"
++           [attr.aria-label]="'item.share.' + target.key | translate">
++          <i [class]="target.icon" aria-hidden="true"></i>
++          <span class="d-none d-sm-inline ms-1">{{ 'item.share.' + target.key | translate }}</span>
++        </a>
++      }
++
++      @if (canNativeShare) {
++        <button type="button"
++                class="btn btn-outline-secondary btn-sm"
++                (click)="nativeShare()"
++                [attr.aria-label]="'item.share.native' | translate">
++          <i class="fas fa-share-nodes" aria-hidden="true"></i>
++          <span class="d-none d-sm-inline ms-1">{{ 'item.share.native' | translate }}</span>
++        </button>
++      }
++
++      <button type="button"
++              class="btn btn-outline-secondary btn-sm"
++              (click)="copyLink()"
++              [attr.aria-label]="(copied ? 'item.share.copied' : 'item.share.copy') | translate">
++        <i class="fas" [class.fa-link]="!copied" [class.fa-check]="copied" aria-hidden="true"></i>
++        <span class="d-none d-sm-inline ms-1">
++          {{ (copied ? 'item.share.copied' : 'item.share.copy') | translate }}
++        </span>
++      </button>
++      <!--
++        The label span is hidden below the sm breakpoint, and a changed
++        aria-label is not reliably re-announced, so confirm the copy through a
++        live region instead. Without this a screen reader user gets no feedback.
++      -->
++      <span class="visually-hidden" role="status" aria-live="polite">
++        @if (copied) {
++          {{ 'item.share.copied' | translate }}
++        }
++      </span>
++    </div>
++    </ds-metadata-field-wrapper>
++    }
++  `,
++})
++export class ItemSocialShareComponent implements OnInit {
++  @Input({ required: true }) item!: Item;
++
++  targets: ShareTarget[] = [];
++  /** The item's handle URL; nothing is rendered when the item has no handle. */
++  shareUrl = '';
++  canNativeShare = false;
++  copied = false;
++
++  constructor(
++    @Inject(DOCUMENT) private document: Document,
++    @Inject(PLATFORM_ID) private platformId: object,
++    private cdr: ChangeDetectorRef,
++  ) {
++  }
++
++  ngOnInit(): void {
++    this.shareUrl = this.getShareUrl();
++    const u = encodeURIComponent(this.shareUrl);
++    const t = encodeURIComponent(this.item?.firstMetadataValue('dc.title') ?? '');
++    this.targets = SHARE_PLATFORMS.map(({ key, icon, href }) => ({ key, icon, href: href(u, t) }));
++
++    this.canNativeShare = isPlatformBrowser(this.platformId)
++      && typeof this.document.defaultView?.navigator?.share === 'function';
++  }
++
++  /**
++   * Open the OS share sheet via the Web Share API. Must be called from a user
++   * gesture (the click handler). A dismissed sheet rejects with AbortError,
++   * which we swallow.
++   */
++  nativeShare(): void {
++    if (!this.canNativeShare) {
++      return;
++    }
++    this.document.defaultView?.navigator
++      ?.share({
++        title: this.item?.firstMetadataValue('dc.title') ?? '',
++        url: this.shareUrl,
++      })
++      .catch(() => { /* user cancelled or share failed — no-op */ });
++  }
++
++  /**
++   * The shared link is always the item's Handle in canonical hdl.handle.net form,
++   * derived from dc.identifier.uri. DOIs and any other identifier type are never
++   * used. Other forms (http://, <repository host>/handle/…, <repository host>/…)
++   * are all normalised to https://hdl.handle.net/<prefix>/<suffix>.
++   */
++  private getShareUrl(): string {
++    const fromMetadata = (this.item?.allMetadataValues('dc.identifier.uri') ?? [])
++      .map((uri) => this.toHandleUrl(uri))
++      .filter((url): url is string => !!url);
++
++    // The item's own handle is authoritative when dc.identifier.uri is absent or
++    // carries several values that disagree (some legacy records do).
++    const own = this.item?.handle ? `https://hdl.handle.net/${this.item.handle}` : undefined;
++    if (own && fromMetadata.includes(own)) {
++      return own;
++    }
++    return fromMetadata[0] ?? own ?? '';
++  }
++
++  /**
++   * Pull the handle out of any dc.identifier.uri shape and rebuild it as a
++   * canonical https://hdl.handle.net/ URL. Returns undefined if no handle is found,
++   * or if the value is a DOI (prefix 10.*).
++   */
++  private toHandleUrl(value: string): string | undefined {
++    if (!value) {
++      return undefined;
++    }
++    const path = value.trim()
++      .replace(/^https?:\/\/[^/]+/i, '')  // drop scheme + host (hdl.handle.net, the repository itself, …)
++      .replace(/^\/+/, '')                // drop leading slashes, incl. the '//handle' double slash
++      .replace(/^handle\/+/i, '');        // drop an optional 'handle/' path segment
++    const handle = path.match(/^(\d+(?:\.\d+)*\/[^/?#\s]+)/);
++    return handle && !handle[1].startsWith('10.') ? `https://hdl.handle.net/${handle[1]}` : undefined;
++  }
++
++  copyLink(): void {
++    if (!isPlatformBrowser(this.platformId)) {
++      return;
++    }
++    this.document.defaultView?.navigator.clipboard
++      ?.writeText(this.shareUrl)
++      .then(() => {
++        this.copied = true;
++        this.cdr.markForCheck();
++        setTimeout(() => {
++          this.copied = false;
++          this.cdr.markForCheck();
++        }, 2000);
++      })
++      .catch(() => { /* clipboard unavailable or permission denied — no-op */ });
++  }
++}
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.html b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.html
+new file mode 100644
+index 0000000..855ace4
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.html
+@@ -0,0 +1,115 @@
++@if (showBackButton$ | async) {
++  <ds-results-back-button [back]="back"></ds-results-back-button>
++}
++@if (iiifEnabled) {
++  <div class="row">
++    <div class="col-12">
++      <ds-mirador-viewer id="iiif-viewer"
++        [object]="object"
++        [searchable]="iiifSearchEnabled"
++        [query]="iiifQuery$ | async">
++      </ds-mirador-viewer>
++    </div>
++  </div>
++}
++
++<div class="d-flex flex-row">
++  <ds-item-page-title-field [item]="object" class="me-auto">
++  </ds-item-page-title-field>
++  <ds-dso-edit-menu></ds-dso-edit-menu>
++</div>
++<div class="row">
++  <div class="col-12 col-md-4">
++    @if (!(mediaViewer.image || mediaViewer.video)) {
++      <ds-metadata-field-wrapper [hideIfNoTextContent]="false">
++        <ds-thumbnail [thumbnail]="object?.thumbnail | async"></ds-thumbnail>
++      </ds-metadata-field-wrapper>
++    }
++    @if (mediaViewer.image || mediaViewer.video) {
++      <div class="mb-2">
++        <ds-media-viewer [item]="object"></ds-media-viewer>
++      </div>
++    }
++    <ds-item-page-file-section [item]="object"></ds-item-page-file-section>
++    <ds-item-page-date-field [item]="object"></ds-item-page-date-field>
++    <ds-metadata-representation-list class="ds-item-page-mixed-author-field"
++      [parentItem]="object"
++      [itemType]="'Person'"
++      [metadataFields]="['dc.contributor.author', 'dc.creator']"
++      [label]="'item.page.authors' | translate">
++    </ds-metadata-representation-list>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['journal.title']"
++      [label]="'item.page.journal-title'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['journal.identifier.issn']"
++      [label]="'item.page.journal-issn'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['journalvolume.identifier.name']"
++      [label]="'item.page.volume-title'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.publisher']"
++      [label]="'item.page.publisher'">
++    </ds-generic-item-page-field>
++  </div>
++  <div class="col-12 col-md-6">
++    <ds-item-page-abstract-field [item]="object"></ds-item-page-abstract-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.description']"
++      [label]="'item.page.description'">
++    </ds-generic-item-page-field>
++
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.subject']"
++      [separator]="', '"
++      [label]="'item.page.subject'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.identifier.citation']"
++      [label]="'item.page.citation'">
++    </ds-generic-item-page-field>
++    @if (geospatialItemPageFieldsEnabled) {
++      <ds-geospatial-item-page-field [item]="object"
++                                     [label]="'item.page.places'"
++                                     [pointFields]="['dcterms.spatial']"
++                                     [bboxFields]="['dcterms.spatial']"
++                                     [cluster]="true"
++      >
++      </ds-geospatial-item-page-field>
++    }
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['dc.identifier.uri']"
++      [label]="'item.page.uri'">
++    </ds-item-page-uri-field>
++    <ds-item-page-collections [item]="object"></ds-item-page-collections>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['coar.notify.endorsedBy']"
++      [label]="'item.page.endorsement'">
++    </ds-item-page-uri-field>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['datacite.relation.isReviewedBy']"
++      [label]="'item.page.review'">
++    </ds-item-page-uri-field>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['datacite.relation.isSupplementedBy']"
++      [label]="'item.page.supplemented'">
++    </ds-item-page-uri-field>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['datacite.relation.isReferencedBy']"
++      [label]="'item.page.referenced'">
++    </ds-item-page-uri-field>
++    <ds-item-page-cc-license-field [item]="object" [variant]="'full'">
++    </ds-item-page-cc-license-field>
++    <div>
++      <a class="btn btn-outline-primary" [routerLink]="[itemPageRoute + '/full']" role="button" role="button" tabindex="0">
++        <i class="fas fa-info-circle"></i> {{"item.page.link.full" | translate}}
++      </a>
++    </div>
++    @if (object.isDiscoverable) {
++      <ds-item-social-share [item]="object"></ds-item-social-share>
++    }
++  </div>
++</div>
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.ts b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.ts
+new file mode 100644
+index 0000000..33dea3a
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.ts
+@@ -0,0 +1,64 @@
++import { AsyncPipe } from '@angular/common';
++import {
++  ChangeDetectionStrategy,
++  Component,
++} from '@angular/core';
++import { RouterLink } from '@angular/router';
++import { TranslateModule } from '@ngx-translate/core';
++
++import { Context } from '../../../../../../../app/core/shared/context.model';
++import { Item } from '../../../../../../../app/core/shared/item.model';
++import { ViewMode } from '../../../../../../../app/core/shared/view-mode.model';
++import { CollectionsComponent } from '../../../../../../../app/item-page/field-components/collections/collections.component';
++import { ThemedMediaViewerComponent } from '../../../../../../../app/item-page/media-viewer/themed-media-viewer.component';
++import { MiradorViewerComponent } from '../../../../../../../app/item-page/mirador-viewer/mirador-viewer.component';
++import { ThemedFileSectionComponent } from '../../../../../../../app/item-page/simple/field-components/file-section/themed-file-section.component';
++import { ItemPageAbstractFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/abstract/item-page-abstract-field.component';
++import { ItemPageCcLicenseFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/cc-license/item-page-cc-license-field.component';
++import { ItemPageDateFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/date/item-page-date-field.component';
++import { GenericItemPageFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/generic/generic-item-page-field.component';
++import { GeospatialItemPageFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/geospatial/geospatial-item-page-field.component';
++import { ThemedItemPageTitleFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/title/themed-item-page-field.component';
++import { ItemPageUriFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/uri/item-page-uri-field.component';
++import { UntypedItemComponent as BaseComponent } from '../../../../../../../app/item-page/simple/item-types/untyped-item/untyped-item.component';
++import { ThemedMetadataRepresentationListComponent } from '../../../../../../../app/item-page/simple/metadata-representation-list/themed-metadata-representation-list.component';
++import { DsoEditMenuComponent } from '../../../../../../../app/shared/dso-page/dso-edit-menu/dso-edit-menu.component';
++import { MetadataFieldWrapperComponent } from '../../../../../../../app/shared/metadata-field-wrapper/metadata-field-wrapper.component';
++import { listableObjectComponent } from '../../../../../../../app/shared/object-collection/shared/listable-object/listable-object.decorator';
++import { ThemedResultsBackButtonComponent } from '../../../../../../../app/shared/results-back-button/themed-results-back-button.component';
++import { ThemedThumbnailComponent } from '../../../../../../../app/thumbnail/themed-thumbnail.component';
++import { ItemSocialShareComponent } from './social-share/item-social-share.component';
++
++@listableObjectComponent(Item, ViewMode.StandalonePage, Context.Any, 'dspace')
++@Component({
++  selector: 'ds-untyped-item',
++  styleUrls: [
++    '../../../../../../../app/item-page/simple/item-types/untyped-item/untyped-item.component.scss',
++  ],
++  templateUrl: './untyped-item.component.html',
++  changeDetection: ChangeDetectionStrategy.OnPush,
++  imports: [
++    AsyncPipe,
++    CollectionsComponent,
++    DsoEditMenuComponent,
++    GenericItemPageFieldComponent,
++    GeospatialItemPageFieldComponent,
++    ItemPageAbstractFieldComponent,
++    ItemPageCcLicenseFieldComponent,
++    ItemPageDateFieldComponent,
++    ItemPageUriFieldComponent,
++    ItemSocialShareComponent,
++    MetadataFieldWrapperComponent,
++    MiradorViewerComponent,
++    RouterLink,
++    ThemedFileSectionComponent,
++    ThemedItemPageTitleFieldComponent,
++    ThemedMediaViewerComponent,
++    ThemedMetadataRepresentationListComponent,
++    ThemedResultsBackButtonComponent,
++    ThemedThumbnailComponent,
++    TranslateModule,
++  ],
++})
++export class UntypedItemComponent extends BaseComponent {
++}
+diff --git a/src/themes/dspace/eager-theme.module.ts b/src/themes/dspace/eager-theme.module.ts
+index 233b08c..6117263 100644
+--- a/src/themes/dspace/eager-theme.module.ts
++++ b/src/themes/dspace/eager-theme.module.ts
+@@ -5,13 +5,16 @@ import { RootModule } from '../../app/root.module';
+ import { HeaderComponent } from './app/header/header.component';
+ import { HeaderNavbarWrapperComponent } from './app/header-nav-wrapper/header-navbar-wrapper.component';
+ import { HomeNewsComponent } from './app/home-page/home-news/home-news.component';
++import { UntypedItemComponent } from './app/item-page/simple/item-types/untyped-item/untyped-item.component';
+ import { NavbarComponent } from './app/navbar/navbar.component';
+ 
+ /**
+  * Add components that use a custom decorator to ENTRY_COMPONENTS as well as DECLARATIONS.
+  * This will ensure that decorator gets picked up when the app loads
+  */
+-const ENTRY_COMPONENTS = [];
++const ENTRY_COMPONENTS = [
++  UntypedItemComponent,
++];
+ 
+ const DECLARATIONS = [
+   ...ENTRY_COMPONENTS,

@@ -1,0 +1,422 @@
+diff --git a/src/assets/i18n/en.json5 b/src/assets/i18n/en.json5
+index c0b620d..d536d71 100644
+--- a/src/assets/i18n/en.json5
++++ b/src/assets/i18n/en.json5
+@@ -2921,6 +2921,10 @@
+ 
+   "item.page.link.full": "Full item page",
+ 
++  "item.page.link.google-scholar": "Google Scholar",
++
++  "item.page.link.google-scholar.aria": "Search Google Scholar for this item (opens in a new tab)",
++
+   "item.page.link.simple": "Simple item page",
+ 
+   "item.page.options": "Options",
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/google-scholar/google-scholar-link.component.spec.ts b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/google-scholar/google-scholar-link.component.spec.ts
+new file mode 100644
+index 0000000..706e34b
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/google-scholar/google-scholar-link.component.spec.ts
+@@ -0,0 +1,78 @@
++import { TestBed } from '@angular/core/testing';
++import { By } from '@angular/platform-browser';
++import { TranslateModule } from '@ngx-translate/core';
++
++import { Item } from '../../../../../../../../app/core/shared/item.model';
++import {
++  buildGoogleScholarUrl,
++  GoogleScholarLinkComponent,
++} from './google-scholar-link.component';
++
++function item(metadata: Record<string, string[]>): Item {
++  return Object.assign(new Item(), {
++    metadata: Object.fromEntries(Object.entries(metadata)
++      .map(([key, values]) => [key, values.map((value) => ({ value, language: null, authority: null, confidence: -1, place: 0 }))])),
++  });
++}
++
++function query(url: string | undefined): string | undefined {
++  return url ? new URL(url).searchParams.get('q') ?? undefined : undefined;
++}
++
++describe('buildGoogleScholarUrl', () => {
++  it('searches the exact title narrowed by the first author surname', () => {
++    const url = buildGoogleScholarUrl(item({
++      'dc.title': ['Soil microbes of Oklahoma'],
++      'dc.contributor.author': ['Smith, Jane', 'Doe, John'],
++    }));
++    expect(url.startsWith('https://scholar.google.com/scholar?q=')).toBeTrue();
++    expect(query(url)).toEqual('"Soil microbes of Oklahoma" author:"Smith"');
++  });
++
++  it('falls back to dc.creator', () => {
++    expect(query(buildGoogleScholarUrl(item({ 'dc.title': ['T'], 'dc.creator': ['Van der Berg, A.'] }))))
++      .toEqual('"T" author:"Van der Berg"');
++  });
++
++  it('omits the author term when the name is not in "Surname, Given" form', () => {
++    expect(query(buildGoogleScholarUrl(item({ 'dc.title': ['T'], 'dc.contributor.author': ['University of Oklahoma'] }))))
++      .toEqual('"T"');
++  });
++
++  it('strips quotes, extra whitespace and trailing punctuation from the title', () => {
++    expect(query(buildGoogleScholarUrl(item({ 'dc.title': ['  The  "best"\nmodel. '] }))))
++      .toEqual('"The best model"');
++  });
++
++  it('caps very long titles on a word boundary', () => {
++    const q = query(buildGoogleScholarUrl(item({ 'dc.title': [Array(100).fill('word').join(' ')] })));
++    expect(q.length).toBeLessThanOrEqual(202);
++    expect(q.endsWith('word"')).toBeTrue();
++  });
++
++  it('returns undefined when the item has no title', () => {
++    expect(buildGoogleScholarUrl(item({ 'dc.contributor.author': ['Smith, Jane'] }))).toBeUndefined();
++    expect(buildGoogleScholarUrl(undefined)).toBeUndefined();
++  });
++});
++
++describe('GoogleScholarLinkComponent', () => {
++  function link(forItem: Item): HTMLAnchorElement | undefined {
++    TestBed.configureTestingModule({ imports: [TranslateModule.forRoot(), GoogleScholarLinkComponent] });
++    const fixture = TestBed.createComponent(GoogleScholarLinkComponent);
++    fixture.componentRef.setInput('item', forItem);
++    fixture.detectChanges();
++    return fixture.debugElement.query(By.css('a.btn'))?.nativeElement;
++  }
++
++  it('shows a button that opens the search in a new tab', () => {
++    const button = link(item({ 'dc.title': ['T'], 'dc.contributor.author': ['Smith, Jane'] }));
++    expect(query(button.href)).toEqual('"T" author:"Smith"');
++    expect(button.target).toBe('_blank');
++    expect(button.rel).toContain('noopener');
++  });
++
++  it('shows nothing for an item without a title', () => {
++    expect(link(item({}))).toBeUndefined();
++  });
++});
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/google-scholar/google-scholar-link.component.ts b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/google-scholar/google-scholar-link.component.ts
+new file mode 100644
+index 0000000..3e89f9a
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/google-scholar/google-scholar-link.component.ts
+@@ -0,0 +1,104 @@
++import {
++  ChangeDetectionStrategy,
++  Component,
++  Input,
++  OnChanges,
++} from '@angular/core';
++import { TranslateModule } from '@ngx-translate/core';
++
++import { Item } from '../../../../../../../../app/core/shared/item.model';
++
++/** Google Scholar rejects very long queries; a title this long is distinctive well before the cap. */
++const MAX_TITLE_LENGTH = 200;
++
++/**
++ * "Google Scholar" button for the simple item page.
++ *
++ * Builds a Google Scholar search for the item's exact title, narrowed by the
++ * first author's surname. Scholar clusters every version it has indexed for a
++ * work (the publisher copy and the repository copy, including the PDF it harvests
++ * via our citation_pdf_url meta tag), so the result points at the item and its
++ * PDF alike.
++ *
++ * The button is not rendered when the item has no title, because a query without
++ * one would only return noise.
++ */
++@Component({
++  selector: 'ds-google-scholar-link',
++  imports: [
++    TranslateModule,
++  ],
++  changeDetection: ChangeDetectionStrategy.OnPush,
++  template: `
++    @if (href) {
++      <a class="btn btn-outline-primary"
++         [href]="href"
++         target="_blank"
++         rel="noopener noreferrer"
++         [attr.aria-label]="'item.page.link.google-scholar.aria' | translate">
++        <i class="fas fa-graduation-cap" aria-hidden="true"></i>
++        {{ 'item.page.link.google-scholar' | translate }}
++      </a>
++    }
++  `,
++})
++export class GoogleScholarLinkComponent implements OnChanges {
++  @Input({ required: true }) item!: Item;
++
++  /** The Google Scholar search URL, or undefined when the item has no usable title. */
++  href: string | undefined;
++
++  ngOnChanges(): void {
++    this.href = buildGoogleScholarUrl(this.item);
++  }
++}
++
++/**
++ * Build `https://scholar.google.com/scholar?q="<title>" author:"<surname>"`.
++ * Exported for unit testing.
++ */
++export function buildGoogleScholarUrl(item: Item | undefined): string | undefined {
++  const title = cleanTitle(item?.firstMetadataValue('dc.title'));
++  if (!title) {
++    return undefined;
++  }
++  const terms = [`"${title}"`];
++
++  const surname = firstAuthorSurname(item);
++  if (surname) {
++    terms.push(`author:"${surname}"`);
++  }
++  return `https://scholar.google.com/scholar?q=${encodeURIComponent(terms.join(' '))}`;
++}
++
++/**
++ * Normalise a title for an exact-phrase search: collapse whitespace, drop
++ * double quotes (they would end the phrase early) and trailing punctuation
++ * that cataloguers add but publishers don't, and cap the length on a word
++ * boundary.
++ */
++function cleanTitle(raw: string | undefined): string {
++  let title = (raw ?? '')
++    .replace(/["“”]/g, ' ')
++    .replace(/\s+/g, ' ')
++    .trim()
++    .replace(/[\s.,;:/]+$/, '');
++  if (title.length > MAX_TITLE_LENGTH) {
++    title = title.slice(0, MAX_TITLE_LENGTH).replace(/\s+\S*$/, '');
++  }
++  return title;
++}
++
++/**
++ * Surname of the first author. DSpace stores names as "Surname, Given"; a
++ * name with no comma (an organisation, or "Given Surname") is skipped rather
++ * than guessed at, since a wrong author term filters out the right result.
++ */
++function firstAuthorSurname(item: Item | undefined): string | undefined {
++  const name = item?.firstMetadataValue(['dc.contributor.author', 'dc.creator']);
++  if (!name?.includes(',')) {
++    return undefined;
++  }
++  const surname = name.split(',')[0].replace(/["“”]/g, '').replace(/\s+/g, ' ').trim();
++  return surname || undefined;
++}
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.html b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.html
+new file mode 100644
+index 0000000..ad75f44
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.html
+@@ -0,0 +1,115 @@
++@if (showBackButton$ | async) {
++  <ds-results-back-button [back]="back"></ds-results-back-button>
++}
++@if (iiifEnabled) {
++  <div class="row">
++    <div class="col-12">
++      <ds-mirador-viewer id="iiif-viewer"
++        [object]="object"
++        [searchable]="iiifSearchEnabled"
++        [query]="iiifQuery$ | async">
++      </ds-mirador-viewer>
++    </div>
++  </div>
++}
++
++<div class="d-flex flex-row">
++  <ds-item-page-title-field [item]="object" class="me-auto">
++  </ds-item-page-title-field>
++  <ds-dso-edit-menu></ds-dso-edit-menu>
++</div>
++<div class="row">
++  <div class="col-12 col-md-4">
++    @if (!(mediaViewer.image || mediaViewer.video)) {
++      <ds-metadata-field-wrapper [hideIfNoTextContent]="false">
++        <ds-thumbnail [thumbnail]="object?.thumbnail | async"></ds-thumbnail>
++      </ds-metadata-field-wrapper>
++    }
++    @if (mediaViewer.image || mediaViewer.video) {
++      <div class="mb-2">
++        <ds-media-viewer [item]="object"></ds-media-viewer>
++      </div>
++    }
++    <ds-item-page-file-section [item]="object"></ds-item-page-file-section>
++    <ds-item-page-date-field [item]="object"></ds-item-page-date-field>
++    <ds-metadata-representation-list class="ds-item-page-mixed-author-field"
++      [parentItem]="object"
++      [itemType]="'Person'"
++      [metadataFields]="['dc.contributor.author', 'dc.creator']"
++      [label]="'item.page.authors' | translate">
++    </ds-metadata-representation-list>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['journal.title']"
++      [label]="'item.page.journal-title'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['journal.identifier.issn']"
++      [label]="'item.page.journal-issn'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['journalvolume.identifier.name']"
++      [label]="'item.page.volume-title'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.publisher']"
++      [label]="'item.page.publisher'">
++    </ds-generic-item-page-field>
++  </div>
++  <div class="col-12 col-md-6">
++    <ds-item-page-abstract-field [item]="object"></ds-item-page-abstract-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.description']"
++      [label]="'item.page.description'">
++    </ds-generic-item-page-field>
++
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.subject']"
++      [separator]="', '"
++      [label]="'item.page.subject'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.identifier.citation']"
++      [label]="'item.page.citation'">
++    </ds-generic-item-page-field>
++    @if (geospatialItemPageFieldsEnabled) {
++      <ds-geospatial-item-page-field [item]="object"
++                                     [label]="'item.page.places'"
++                                     [pointFields]="['dcterms.spatial']"
++                                     [bboxFields]="['dcterms.spatial']"
++                                     [cluster]="true"
++      >
++      </ds-geospatial-item-page-field>
++    }
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['dc.identifier.uri']"
++      [label]="'item.page.uri'">
++    </ds-item-page-uri-field>
++    <ds-item-page-collections [item]="object"></ds-item-page-collections>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['coar.notify.endorsedBy']"
++      [label]="'item.page.endorsement'">
++    </ds-item-page-uri-field>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['datacite.relation.isReviewedBy']"
++      [label]="'item.page.review'">
++    </ds-item-page-uri-field>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['datacite.relation.isSupplementedBy']"
++      [label]="'item.page.supplemented'">
++    </ds-item-page-uri-field>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['datacite.relation.isReferencedBy']"
++      [label]="'item.page.referenced'">
++    </ds-item-page-uri-field>
++    <ds-item-page-cc-license-field [item]="object" [variant]="'full'">
++    </ds-item-page-cc-license-field>
++    <div class="d-flex flex-wrap gap-2">
++      <a class="btn btn-outline-primary" [routerLink]="[itemPageRoute + '/full']" role="button" role="button" tabindex="0">
++        <i class="fas fa-info-circle"></i> {{"item.page.link.full" | translate}}
++      </a>
++      @if (object.isDiscoverable) {
++        <ds-google-scholar-link [item]="object"></ds-google-scholar-link>
++      }
++    </div>
++  </div>
++</div>
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.ts b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.ts
+new file mode 100644
+index 0000000..c3cc1d6
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.ts
+@@ -0,0 +1,64 @@
++import { AsyncPipe } from '@angular/common';
++import {
++  ChangeDetectionStrategy,
++  Component,
++} from '@angular/core';
++import { RouterLink } from '@angular/router';
++import { TranslateModule } from '@ngx-translate/core';
++
++import { Context } from '../../../../../../../app/core/shared/context.model';
++import { Item } from '../../../../../../../app/core/shared/item.model';
++import { ViewMode } from '../../../../../../../app/core/shared/view-mode.model';
++import { CollectionsComponent } from '../../../../../../../app/item-page/field-components/collections/collections.component';
++import { ThemedMediaViewerComponent } from '../../../../../../../app/item-page/media-viewer/themed-media-viewer.component';
++import { MiradorViewerComponent } from '../../../../../../../app/item-page/mirador-viewer/mirador-viewer.component';
++import { ThemedFileSectionComponent } from '../../../../../../../app/item-page/simple/field-components/file-section/themed-file-section.component';
++import { ItemPageAbstractFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/abstract/item-page-abstract-field.component';
++import { ItemPageCcLicenseFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/cc-license/item-page-cc-license-field.component';
++import { ItemPageDateFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/date/item-page-date-field.component';
++import { GenericItemPageFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/generic/generic-item-page-field.component';
++import { GeospatialItemPageFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/geospatial/geospatial-item-page-field.component';
++import { ThemedItemPageTitleFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/title/themed-item-page-field.component';
++import { ItemPageUriFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/uri/item-page-uri-field.component';
++import { UntypedItemComponent as BaseComponent } from '../../../../../../../app/item-page/simple/item-types/untyped-item/untyped-item.component';
++import { ThemedMetadataRepresentationListComponent } from '../../../../../../../app/item-page/simple/metadata-representation-list/themed-metadata-representation-list.component';
++import { DsoEditMenuComponent } from '../../../../../../../app/shared/dso-page/dso-edit-menu/dso-edit-menu.component';
++import { MetadataFieldWrapperComponent } from '../../../../../../../app/shared/metadata-field-wrapper/metadata-field-wrapper.component';
++import { listableObjectComponent } from '../../../../../../../app/shared/object-collection/shared/listable-object/listable-object.decorator';
++import { ThemedResultsBackButtonComponent } from '../../../../../../../app/shared/results-back-button/themed-results-back-button.component';
++import { ThemedThumbnailComponent } from '../../../../../../../app/thumbnail/themed-thumbnail.component';
++import { GoogleScholarLinkComponent } from './google-scholar/google-scholar-link.component';
++
++@listableObjectComponent(Item, ViewMode.StandalonePage, Context.Any, 'dspace')
++@Component({
++  selector: 'ds-untyped-item',
++  styleUrls: [
++    '../../../../../../../app/item-page/simple/item-types/untyped-item/untyped-item.component.scss',
++  ],
++  templateUrl: './untyped-item.component.html',
++  changeDetection: ChangeDetectionStrategy.OnPush,
++  imports: [
++    AsyncPipe,
++    CollectionsComponent,
++    DsoEditMenuComponent,
++    GenericItemPageFieldComponent,
++    GeospatialItemPageFieldComponent,
++    GoogleScholarLinkComponent,
++    ItemPageAbstractFieldComponent,
++    ItemPageCcLicenseFieldComponent,
++    ItemPageDateFieldComponent,
++    ItemPageUriFieldComponent,
++    MetadataFieldWrapperComponent,
++    MiradorViewerComponent,
++    RouterLink,
++    ThemedFileSectionComponent,
++    ThemedItemPageTitleFieldComponent,
++    ThemedMediaViewerComponent,
++    ThemedMetadataRepresentationListComponent,
++    ThemedResultsBackButtonComponent,
++    ThemedThumbnailComponent,
++    TranslateModule,
++  ],
++})
++export class UntypedItemComponent extends BaseComponent {
++}
+diff --git a/src/themes/dspace/eager-theme.module.ts b/src/themes/dspace/eager-theme.module.ts
+index 233b08c..6117263 100644
+--- a/src/themes/dspace/eager-theme.module.ts
++++ b/src/themes/dspace/eager-theme.module.ts
+@@ -5,13 +5,16 @@ import { RootModule } from '../../app/root.module';
+ import { HeaderComponent } from './app/header/header.component';
+ import { HeaderNavbarWrapperComponent } from './app/header-nav-wrapper/header-navbar-wrapper.component';
+ import { HomeNewsComponent } from './app/home-page/home-news/home-news.component';
++import { UntypedItemComponent } from './app/item-page/simple/item-types/untyped-item/untyped-item.component';
+ import { NavbarComponent } from './app/navbar/navbar.component';
+ 
+ /**
+  * Add components that use a custom decorator to ENTRY_COMPONENTS as well as DECLARATIONS.
+  * This will ensure that decorator gets picked up when the app loads
+  */
+-const ENTRY_COMPONENTS = [];
++const ENTRY_COMPONENTS = [
++  UntypedItemComponent,
++];
+ 
+ const DECLARATIONS = [
+   ...ENTRY_COMPONENTS,

@@ -1,0 +1,17 @@
+diff --git a/dspace/config/modules/usage-statistics.cfg b/dspace/config/modules/usage-statistics.cfg
+index 7d62760..a13be8d 100644
+--- a/dspace/config/modules/usage-statistics.cfg
++++ b/dspace/config/modules/usage-statistics.cfg
+@@ -73,8 +73,10 @@ usage-statistics.startDateInterval = -6
+ # For example, +1 means include the current month
+ usage-statistics.endDateInterval = +1
+ 
+-# Maximum number of countries to display in the usage statistics reports
+-usage-statistics.topCountriesLimit = 100
++# Maximum number of countries to display in the usage statistics reports.
++# Must cover every ISO 3166-1 code (249): the item page's "Readers by country" map is drawn from this
++# report, and would count the views of any country beyond the limit as "Unknown location".
++usage-statistics.topCountriesLimit = 300
+ 
+ # Maximum number of cities to display in the usage statistics reports
+ usage-statistics.topCitiesLimit = 100

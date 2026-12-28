@@ -1,0 +1,506 @@
+diff --git a/dspace-server-webapp/src/main/java/org/dspace/app/rest/model/ItemRest.java b/dspace-server-webapp/src/main/java/org/dspace/app/rest/model/ItemRest.java
+index 7125cdc..90dc92a 100644
+--- a/dspace-server-webapp/src/main/java/org/dspace/app/rest/model/ItemRest.java
++++ b/dspace-server-webapp/src/main/java/org/dspace/app/rest/model/ItemRest.java
+@@ -23,6 +23,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
+     @LinkRest(name = ItemRest.MAPPED_COLLECTIONS, method = "getMappedCollections"),
+     @LinkRest(name = ItemRest.OWNING_COLLECTION, method = "getOwningCollection"),
+     @LinkRest(name = ItemRest.RELATIONSHIPS, method = "getRelationships"),
++    @LinkRest(name = ItemRest.STATISTICS, method = "getStatistics"),
+     @LinkRest(name = ItemRest.VERSION, method = "getItemVersion"),
+     @LinkRest(name = ItemRest.TEMPLATE_ITEM_OF, method = "getTemplateItemOf"),
+     @LinkRest(name = ItemRest.THUMBNAIL, method = "getThumbnail"),
+@@ -39,6 +40,7 @@ public class ItemRest extends DSpaceObjectRest {
+     public static final String MAPPED_COLLECTIONS = "mappedCollections";
+     public static final String OWNING_COLLECTION = "owningCollection";
+     public static final String RELATIONSHIPS = "relationships";
++    public static final String STATISTICS = "statistics";
+     public static final String VERSION = "version";
+     public static final String TEMPLATE_ITEM_OF = "templateItemOf";
+     public static final String THUMBNAIL = "thumbnail";
+diff --git a/dspace-server-webapp/src/main/java/org/dspace/app/rest/model/ItemStatisticsRest.java b/dspace-server-webapp/src/main/java/org/dspace/app/rest/model/ItemStatisticsRest.java
+new file mode 100644
+index 0000000..f7c16a3
+--- /dev/null
++++ b/dspace-server-webapp/src/main/java/org/dspace/app/rest/model/ItemStatisticsRest.java
+@@ -0,0 +1,112 @@
++/**
++ * The contents of this file are subject to the license and copyright
++ * detailed in the LICENSE and NOTICE files at the root of the source
++ * tree and available online at
++ *
++ * http://www.dspace.org/license/
++ */
++package org.dspace.app.rest.model;
++
++import com.fasterxml.jackson.annotation.JsonProperty;
++import com.fasterxml.jackson.annotation.JsonProperty.Access;
++
++/**
++ * The Item Statistics REST Resource. A summary of the usage statistics
++ * (views and downloads) of a single Item, exposed as a link of the Item
++ * resource at {@code /api/core/items/{uuid}/statistics}.
++ */
++public class ItemStatisticsRest implements RestModel {
++    public static final String NAME = "itemstatistics";
++    public static final String PLURAL_NAME = NAME;
++
++    private String id;
++    private long totalViews;
++    private long totalDownloads;
++    private long lastMonthViews;
++
++    @Override
++    @JsonProperty(access = Access.READ_ONLY)
++    public String getType() {
++        return NAME;
++    }
++
++    /**
++     * The plural name is the same as the singular name
++     */
++    @Override
++    public String getTypePlural() {
++        return PLURAL_NAME;
++    }
++
++    /**
++     * Returns the UUID of the Item these statistics belong to.
++     *
++     * @return the Item UUID as a string
++     */
++    public String getId() {
++        return id;
++    }
++
++    /**
++     * Sets the UUID of the Item these statistics belong to.
++     *
++     * @param id the Item UUID as a string
++     */
++    public void setId(String id) {
++        this.id = id;
++    }
++
++    /**
++     * Returns the total number of views (page visits) of the Item.
++     *
++     * @return the total view count
++     */
++    public long getTotalViews() {
++        return totalViews;
++    }
++
++    /**
++     * Sets the total number of views (page visits) of the Item.
++     *
++     * @param totalViews the total view count
++     */
++    public void setTotalViews(long totalViews) {
++        this.totalViews = totalViews;
++    }
++
++    /**
++     * Returns the total number of downloads of the Item's bitstreams.
++     *
++     * @return the total download count
++     */
++    public long getTotalDownloads() {
++        return totalDownloads;
++    }
++
++    /**
++     * Sets the total number of downloads of the Item's bitstreams.
++     *
++     * @param totalDownloads the total download count
++     */
++    public void setTotalDownloads(long totalDownloads) {
++        this.totalDownloads = totalDownloads;
++    }
++
++    /**
++     * Returns the number of views of the Item over the last month.
++     *
++     * @return the view count over the last month
++     */
++    public long getLastMonthViews() {
++        return lastMonthViews;
++    }
++
++    /**
++     * Sets the number of views of the Item over the last month.
++     *
++     * @param lastMonthViews the view count over the last month
++     */
++    public void setLastMonthViews(long lastMonthViews) {
++        this.lastMonthViews = lastMonthViews;
++    }
++}
+diff --git a/dspace-server-webapp/src/main/java/org/dspace/app/rest/model/hateoas/ItemStatisticsResource.java b/dspace-server-webapp/src/main/java/org/dspace/app/rest/model/hateoas/ItemStatisticsResource.java
+new file mode 100644
+index 0000000..adf2d77
+--- /dev/null
++++ b/dspace-server-webapp/src/main/java/org/dspace/app/rest/model/hateoas/ItemStatisticsResource.java
+@@ -0,0 +1,31 @@
++/**
++ * The contents of this file are subject to the license and copyright
++ * detailed in the LICENSE and NOTICE files at the root of the source
++ * tree and available online at
++ *
++ * http://www.dspace.org/license/
++ */
++package org.dspace.app.rest.model.hateoas;
++
++import com.fasterxml.jackson.annotation.JsonUnwrapped;
++import org.dspace.app.rest.model.ItemStatisticsRest;
++import org.dspace.app.rest.model.hateoas.annotations.RelNameDSpaceResource;
++
++/**
++ * Item Statistics Rest HAL Resource. The HAL Resource wraps the REST Resource
++ * adding support for the links and embedded resources
++ */
++@RelNameDSpaceResource(ItemStatisticsRest.NAME)
++public class ItemStatisticsResource extends HALResource<ItemStatisticsRest> {
++
++    @JsonUnwrapped
++    private ItemStatisticsRest data;
++
++    public ItemStatisticsResource(ItemStatisticsRest entry) {
++        super(entry);
++    }
++
++    public ItemStatisticsRest getData() {
++        return data;
++    }
++}
+diff --git a/dspace-server-webapp/src/main/java/org/dspace/app/rest/repository/ItemStatisticsLinkRepository.java b/dspace-server-webapp/src/main/java/org/dspace/app/rest/repository/ItemStatisticsLinkRepository.java
+new file mode 100644
+index 0000000..fc5aeb6
+--- /dev/null
++++ b/dspace-server-webapp/src/main/java/org/dspace/app/rest/repository/ItemStatisticsLinkRepository.java
+@@ -0,0 +1,135 @@
++/**
++ * The contents of this file are subject to the license and copyright
++ * detailed in the LICENSE and NOTICE files at the root of the source
++ * tree and available online at
++ *
++ * http://www.dspace.org/license/
++ */
++package org.dspace.app.rest.repository;
++
++import java.io.IOException;
++import java.sql.SQLException;
++import java.util.UUID;
++
++import jakarta.annotation.Nullable;
++import jakarta.servlet.http.HttpServletRequest;
++import org.apache.solr.client.solrj.SolrServerException;
++import org.dspace.app.rest.model.ItemRest;
++import org.dspace.app.rest.model.ItemStatisticsRest;
++import org.dspace.app.rest.projection.Projection;
++import org.dspace.authorize.service.AuthorizeService;
++import org.dspace.content.Item;
++import org.dspace.content.service.ItemService;
++import org.dspace.core.Constants;
++import org.dspace.core.Context;
++import org.dspace.services.ConfigurationService;
++import org.dspace.statistics.SolrLoggerServiceImpl;
++import org.dspace.statistics.service.SolrLoggerService;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.data.domain.Pageable;
++import org.springframework.data.rest.webmvc.ResourceNotFoundException;
++import org.springframework.security.access.AccessDeniedException;
++import org.springframework.security.access.prepost.PreAuthorize;
++import org.springframework.stereotype.Component;
++
++/**
++ * Link repository for the usage statistics summary of an Item, exposed at
++ * {@code /api/core/items/{uuid}/statistics}. The summary contains the total
++ * number of views of the Item, the total number of downloads of its
++ * bitstreams and the number of views over the last month, all retrieved
++ * from the Solr statistics core.
++ *
++ * Access mirrors the usage reports: READ on the Item, and when
++ * {@code usage-statistics.authorization.admin.usage} is true, administrators only.
++ */
++@Component(ItemRest.CATEGORY + "." + ItemRest.PLURAL_NAME + "." + ItemRest.STATISTICS)
++public class ItemStatisticsLinkRepository extends AbstractDSpaceRestRepository
++    implements LinkRestRepository {
++
++    /**
++     * Filter query that only keeps records of type "view" (legacy records
++     * without a statistics_type are views as well), mirroring the filter used
++     * by {@link org.dspace.statistics.content.StatisticsDataVisits}.
++     */
++    private static final String VIEW_TYPE_FILTER =
++        "-(statistics_type:[* TO *] AND -statistics_type:" + SolrLoggerServiceImpl.StatisticsType.VIEW.text() + ")";
++
++    @Autowired
++    ItemService itemService;
++
++    @Autowired
++    SolrLoggerService solrLoggerService;
++
++    @Autowired
++    AuthorizeService authorizeService;
++
++    @Autowired
++    ConfigurationService configurationService;
++
++    /**
++     * Returns the usage statistics summary of the Item with the given UUID.
++     *
++     * @param request          the current request, may be null
++     * @param itemId           the UUID of the Item
++     * @param optionalPageable unused, present to match the link method contract
++     * @param projection       the projection requested for the response
++     * @return the usage statistics summary of the Item
++     * @throws ResourceNotFoundException if no Item with the given UUID exists
++     * @throws AccessDeniedException     if usage statistics are restricted to administrators
++     *                                   and the current user is not one
++     */
++    @PreAuthorize("hasPermission(#itemId, 'ITEM', 'READ')")
++    public ItemStatisticsRest getStatistics(@Nullable HttpServletRequest request,
++                                            UUID itemId,
++                                            @Nullable Pageable optionalPageable,
++                                            Projection projection) {
++        try {
++            Context context = obtainContext();
++            if (configurationService.getBooleanProperty("usage-statistics.authorization.admin.usage", false)
++                && !authorizeService.isAdmin(context)) {
++                throw new AccessDeniedException("Usage statistics are restricted to administrators");
++            }
++            Item item = itemService.find(context, itemId);
++            if (item == null) {
++                throw new ResourceNotFoundException("No such item: " + itemId);
++            }
++            ItemStatisticsRest statisticsRest = new ItemStatisticsRest();
++            statisticsRest.setId(item.getID().toString());
++            statisticsRest.setTotalViews(countViews(item, null));
++            statisticsRest.setLastMonthViews(countViews(item, "time:[NOW/DAY-1MONTH TO NOW]"));
++            statisticsRest.setTotalDownloads(countDownloads(item));
++            return statisticsRest;
++        } catch (SQLException | SolrServerException | IOException e) {
++            throw new RuntimeException(e);
++        }
++    }
++
++    /**
++     * Counts the views of the given Item in the Solr statistics core,
++     * optionally restricted by an extra query clause (e.g. a time range).
++     *
++     * @param item        the Item to count the views of
++     * @param extraClause an additional Solr query clause, or null for none
++     * @return the number of views
++     */
++    private long countViews(Item item, @Nullable String extraClause)
++        throws SolrServerException, IOException {
++        String query = "type:" + Constants.ITEM + " AND id:" + item.getID();
++        if (extraClause != null) {
++            query += " AND " + extraClause;
++        }
++        return solrLoggerService.queryTotal(query, VIEW_TYPE_FILTER, 1).getCount();
++    }
++
++    /**
++     * Counts the downloads of the given Item's bitstreams in the Solr
++     * statistics core.
++     *
++     * @param item the Item to count the bitstream downloads of
++     * @return the number of downloads
++     */
++    private long countDownloads(Item item) throws SolrServerException, IOException {
++        String query = "type:" + Constants.BITSTREAM + " AND owningItem:" + item.getID();
++        return solrLoggerService.queryTotal(query, VIEW_TYPE_FILTER, 1).getCount();
++    }
++}
+diff --git a/dspace-server-webapp/src/test/java/org/dspace/app/rest/ItemStatisticsLinkRepositoryIT.java b/dspace-server-webapp/src/test/java/org/dspace/app/rest/ItemStatisticsLinkRepositoryIT.java
+new file mode 100644
+index 0000000..4477729
+--- /dev/null
++++ b/dspace-server-webapp/src/test/java/org/dspace/app/rest/ItemStatisticsLinkRepositoryIT.java
+@@ -0,0 +1,184 @@
++/**
++ * The contents of this file are subject to the license and copyright
++ * detailed in the LICENSE and NOTICE files at the root of the source
++ * tree and available online at
++ *
++ * http://www.dspace.org/license/
++ */
++package org.dspace.app.rest;
++
++import static org.apache.commons.codec.CharEncoding.UTF_8;
++import static org.apache.commons.io.IOUtils.toInputStream;
++import static org.hamcrest.Matchers.is;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
++
++import java.util.UUID;
++
++import com.fasterxml.jackson.databind.ObjectMapper;
++import org.dspace.app.rest.model.ViewEventRest;
++import org.dspace.app.rest.repository.ItemStatisticsLinkRepository;
++import org.dspace.app.rest.test.AbstractControllerIntegrationTest;
++import org.dspace.authorize.service.AuthorizeService;
++import org.dspace.builder.BitstreamBuilder;
++import org.dspace.builder.CollectionBuilder;
++import org.dspace.builder.CommunityBuilder;
++import org.dspace.builder.ItemBuilder;
++import org.dspace.content.Bitstream;
++import org.dspace.content.Collection;
++import org.dspace.content.Community;
++import org.dspace.content.Item;
++import org.dspace.services.ConfigurationService;
++import org.dspace.statistics.factory.StatisticsServiceFactory;
++import org.junit.Before;
++import org.junit.BeforeClass;
++import org.junit.Test;
++import org.springframework.beans.factory.annotation.Autowired;
++
++/**
++ * Integration test for the /api/core/items/{uuid}/statistics endpoint,
++ * see {@link ItemStatisticsLinkRepository}
++ */
++public class ItemStatisticsLinkRepositoryIT extends AbstractControllerIntegrationTest {
++
++    @Autowired
++    private ConfigurationService configurationService;
++
++    @Autowired
++    private AuthorizeService authorizeService;
++
++    @Autowired
++    private ObjectMapper mapper;
++
++    private Item itemVisited;
++    private Item itemNotVisited;
++    private Bitstream bitstreamVisited;
++
++    @BeforeClass
++    public static void clearStatistics() throws Exception {
++        // To ensure these tests start "fresh", clear out any existing statistics data.
++        // NOTE: this is committed immediately in removeIndex()
++        StatisticsServiceFactory.getInstance().getSolrLoggerService().removeIndex("*:*");
++    }
++
++    @Before
++    @Override
++    public void setUp() throws Exception {
++        super.setUp();
++
++        // Explicitly use solr commit in SolrLoggerServiceImpl#postView
++        configurationService.setProperty("solr-statistics.autoCommit", false);
++        configurationService.setProperty("usage-statistics.authorization.admin.usage", false);
++
++        context.turnOffAuthorisationSystem();
++        Community community = CommunityBuilder.createCommunity(context).build();
++        Collection collection = CollectionBuilder.createCollection(context, community).build();
++        itemVisited = ItemBuilder.createItem(context, collection).build();
++        itemNotVisited = ItemBuilder.createItem(context, collection).build();
++        bitstreamVisited = BitstreamBuilder
++            .createBitstream(context, itemVisited, toInputStream("test", UTF_8))
++            .withName("BitstreamVisitedName").build();
++        context.restoreAuthSystemState();
++    }
++
++    @Test
++    public void statisticsOfVisitedItem() throws Exception {
++        // ** WHEN **
++        // We visit the item twice and download its bitstream once
++        postView("item", itemVisited.getID());
++        postView("item", itemVisited.getID());
++        postView("bitstream", bitstreamVisited.getID());
++
++        // And request the item's statistics summary
++        getClient().perform(get("/api/core/items/" + itemVisited.getID() + "/statistics"))
++                   // ** THEN **
++                   .andExpect(status().isOk())
++                   .andExpect(jsonPath("$.id", is(itemVisited.getID().toString())))
++                   .andExpect(jsonPath("$.type", is("itemstatistics")))
++                   .andExpect(jsonPath("$.totalViews", is(2)))
++                   .andExpect(jsonPath("$.totalDownloads", is(1)))
++                   .andExpect(jsonPath("$.lastMonthViews", is(2)));
++    }
++
++    @Test
++    public void statisticsOfNotVisitedItem() throws Exception {
++        getClient().perform(get("/api/core/items/" + itemNotVisited.getID() + "/statistics"))
++                   .andExpect(status().isOk())
++                   .andExpect(jsonPath("$.id", is(itemNotVisited.getID().toString())))
++                   .andExpect(jsonPath("$.totalViews", is(0)))
++                   .andExpect(jsonPath("$.totalDownloads", is(0)))
++                   .andExpect(jsonPath("$.lastMonthViews", is(0)));
++    }
++
++    @Test
++    public void statisticsOfNonExistentItem() throws Exception {
++        getClient().perform(get("/api/core/items/" + UUID.randomUUID() + "/statistics"))
++                   .andExpect(status().isNotFound());
++    }
++
++    @Test
++    public void statisticsLinkIsPresentOnItem() throws Exception {
++        getClient().perform(get("/api/core/items/" + itemVisited.getID()))
++                   .andExpect(status().isOk())
++                   .andExpect(jsonPath("$._links.statistics.href",
++                       is(REST_SERVER_URL + "core/items/" + itemVisited.getID() + "/statistics")));
++    }
++
++    @Test
++    public void statisticsOfRestrictedItem() throws Exception {
++        // ** WHEN **
++        // The item is not readable by anonymous or regular users
++        context.turnOffAuthorisationSystem();
++        authorizeService.removeAllPolicies(context, itemNotVisited);
++        context.restoreAuthSystemState();
++
++        // ** THEN **
++        // Anonymous users are unauthorized
++        getClient().perform(get("/api/core/items/" + itemNotVisited.getID() + "/statistics"))
++                   .andExpect(status().isUnauthorized());
++        // Logged in users without READ rights are forbidden
++        getClient(getAuthToken(eperson.getEmail(), password))
++            .perform(get("/api/core/items/" + itemNotVisited.getID() + "/statistics"))
++            .andExpect(status().isForbidden());
++        // Admins can read the statistics
++        getClient(getAuthToken(admin.getEmail(), password))
++            .perform(get("/api/core/items/" + itemNotVisited.getID() + "/statistics"))
++            .andExpect(status().isOk())
++            .andExpect(jsonPath("$.totalViews", is(0)));
++    }
++
++    @Test
++    public void statisticsRestrictedToAdministrators() throws Exception {
++        configurationService.setProperty("usage-statistics.authorization.admin.usage", true);
++
++        // The item itself is readable by everyone, but its statistics are not
++        getClient().perform(get("/api/core/items/" + itemVisited.getID()))
++                   .andExpect(status().isOk());
++        getClient().perform(get("/api/core/items/" + itemVisited.getID() + "/statistics"))
++                   .andExpect(status().isUnauthorized());
++        getClient(getAuthToken(eperson.getEmail(), password))
++            .perform(get("/api/core/items/" + itemVisited.getID() + "/statistics"))
++            .andExpect(status().isForbidden());
++        getClient(getAuthToken(admin.getEmail(), password))
++            .perform(get("/api/core/items/" + itemVisited.getID() + "/statistics"))
++            .andExpect(status().isOk());
++    }
++
++    /**
++     * Records a view event on the given object in the Solr statistics core.
++     *
++     * @param targetType type of the visited object ("item" or "bitstream")
++     * @param targetId   UUID of the visited object
++     */
++    private void postView(String targetType, UUID targetId) throws Exception {
++        ViewEventRest viewEventRest = new ViewEventRest();
++        viewEventRest.setTargetType(targetType);
++        viewEventRest.setTargetId(targetId);
++        getClient().perform(post("/api/statistics/viewevents")
++            .content(mapper.writeValueAsBytes(viewEventRest))
++            .contentType(contentType))
++                   .andExpect(status().isCreated());
++    }
++}
