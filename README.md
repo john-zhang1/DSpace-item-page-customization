@@ -1,76 +1,307 @@
-# Custom features on DSpace item page 
+# DSpace Item Page Customizations
 
-Optional additions to the item page, provided as patches for **DSpace 9.2**. Each feature has its own folder and can be installed on its own. They apply only to the traditional item page.
+A collection of optional enhancements for the **DSpace 9.2 traditional item page**.
+
+This repository provides ready-to-apply patches for extending the standard DSpace item page with additional functionality, including usage statistics, geographic readership visualization, Google Scholar integration, and social sharing.
+
+Each customization is maintained independently and can be installed individually or combined with other customizations.
 
 ## Features
 
-### Readers by country
+### 1. Readers by Country
 
-A world map of the item's page views, with the same numbers in a table. Requires a GeoIP database (`usage-statistics.dbfile`).
+Displays the geographic distribution of an item's readership.
 
-![Readers by country](docs/images/readers-by-country.png)
+Features:
+- Interactive world map showing item page views by country.
+- Tabular presentation of page-view statistics by country.
+- Geographic visualization based on DSpace usage statistics and GeoIP data.
 
-**Folder:** [`readers-by-country-map`](readers-by-country-map) · **Patches:** backend, frontend
+**Requirements:** A configured GeoIP database (`usage-statistics.dbfile`).
 
-### Item page statistics
+**Implementation:** Backend and frontend patches.
 
-The item's total views and downloads, shown under the thumbnail.
+Directory: [`readers-by-country-map/`](readers-by-country-map/)
 
-![Item page statistics](docs/images/item-page-statistics.png)
+### 2. Item Page Statistics
 
-**Folder:** [`item-page-statistics`](item-page-statistics) · **Patches:** backend, frontend
+Displays the item's usage statistics directly on its item page, underneath the item thumbnail.
 
-### Google Scholar
+Features:
+- Total item page views.
+- Total item downloads.
 
-A button that searches Google Scholar for the item's title and first author.
+**Implementation:** Backend and frontend patches.
 
-![Google Scholar](docs/images/google-scholar.png)
+Directory: [`item-page-statistics/`](item-page-statistics/)
 
-**Folder:** [`google-scholar`](google-scholar) · **Patches:** frontend
+### 3. Google Scholar Integration
 
-### Share this item
+Adds a Google Scholar search button to the item page.
 
-Buttons to share the item's handle link (`https://hdl.handle.net/...`) on X, LinkedIn, Facebook or by email, or to copy it.
+Features:
+- Searches Google Scholar using the item's title and first author.
+- Provides convenient access to related scholarly publications and citation information.
 
-![Share this item](docs/images/share-this-item.png)
+**Implementation:** Frontend patch.
 
-**Folder:** [`share-this-item`](share-this-item) · **Patches:** frontend
+Directory: [`google-scholar/`](google-scholar/)
+
+### 4. Share This Item
+
+Adds social sharing options to the item page.
+
+Features:
+- Share item links on X, LinkedIn, and Facebook.
+- Share item links through email.
+- Copy the item's persistent Handle URL to the clipboard.
+
+**Implementation:** Frontend patch.
+
+Directory: [`share-this-item/`](share-this-item/)
+
+---
+
+## Compatibility
+
+| Component | Supported version |
+|---|---|
+| DSpace Backend | 9.2 |
+| DSpace Angular | 9.2 |
+| Item page | Traditional item page |
+| Theme | Default `dspace` theme (additional configuration required for custom themes) |
+
+**Important:** These patches are developed for DSpace 9.2. They have not been established as compatible with other DSpace releases.
+
+The customizations apply to the traditional item page, not necessarily to entity-specific pages or other customized item-page implementations.
+
+## Prerequisites
+
+Before applying the patches, ensure that you have:
+
+- A working DSpace 9.2 backend installation.
+- A working DSpace Angular 9.2 frontend installation.
+- Git installed on both source code repositories.
+- Maven and Ant configured for backend builds.
+- Node.js and npm configured for frontend builds.
+- Appropriate permissions to rebuild and deploy DSpace.
+
+For the Readers by Country feature, a GeoIP database must also be configured.
 
 ## Installation
 
-Replace `<feature>` with the feature's folder name. Add `--check` to `git apply` to test a patch without changing anything.
+Each feature can be installed independently. Follow the instructions below for the corresponding backend and frontend patches.
 
-**1. Backend**, only if the feature has a backend patch:
+### Step 1. Prepare your environment
+
+Navigate to the DSpace backend source directory:
 
 ```bash
 cd /path/to/DSpace
-git apply /path/to/item-page-features/<feature>/dspace-9.2-<feature>.patch
-mvn clean package
-cd dspace/target/dspace-installer && ant update
 ```
 
-Then restart Tomcat.
-
-**2. Frontend:**
+Navigate to the DSpace Angular source directory when applying frontend patches:
 
 ```bash
 cd /path/to/dspace-angular
-git apply /path/to/item-page-features/<feature>/dspace-angular-9.2-<feature>.patch
+```
+
+Before applying patches:
+
+- Back up your source code and configuration.
+- Commit or otherwise preserve your existing changes.
+- Ensure that the working trees are clean.
+- Verify that your source code corresponds to DSpace 9.2.
+
+### Step 2. Apply the backend patch (if applicable)
+
+For features that include a backend patch:
+
+```bash
+cd /path/to/DSpace
+
+git apply --check \
+  /path/to/DSpace-item-page-customization/<feature>/dspace-9.2-<feature>.patch
+```
+
+If the check succeeds, apply the patch:
+
+```bash
+git apply \
+  /path/to/DSpace-item-page-customization/<feature>/dspace-9.2-<feature>.patch
+```
+
+Build and deploy the backend:
+
+```bash
+mvn clean package
+
+cd dspace/target/dspace-installer
+
+ant update
+```
+
+Restart the DSpace backend application (Tomcat).
+
+### Step 3. Apply the frontend patch (if applicable)
+
+For features that include a frontend patch:
+
+```bash
+cd /path/to/dspace-angular
+
+git apply --check \
+  /path/to/DSpace-item-page-customization/<feature>/dspace-angular-9.2-<feature>.patch
+```
+
+If the check succeeds, apply the patch:
+
+```bash
+git apply \
+  /path/to/DSpace-item-page-customization/<feature>/dspace-angular-9.2-<feature>.patch
+```
+
+Install dependencies and build the production frontend:
+
+```bash
 npm install
+
 npm run build:prod
 ```
 
-Then restart the UI.
+Deploy the updated frontend and restart the DSpace Angular application.
 
-**Notes**
+### Step 4. Verify the installation
 
-- The patches change the default `dspace` theme. For another theme, copy the changes from `src/themes/dspace` and update the theme name in `untyped-item.component.ts`.
-- If `usage-statistics.authorization.admin.usage` is `true`, only administrators see the statistics and the map.
+After deploying the changes:
 
-### Installing several features
+1. Open a DSpace item page.
+2. Confirm that the selected customization appears as expected.
+3. Verify that the displayed statistics and links work correctly.
+4. Check browser and backend logs for errors.
+5. Confirm that existing item-page functionality remains intact.
 
-The frontend patches change the same item page files. Commit after each patch, and apply the next one with `git apply --3way`. Resolve the conflicts in `untyped-item.component.html` and `untyped-item.component.ts` by keeping the additions from both sides, with a single "Full item page" button and no duplicate lines.
+---
 
-### Removing a feature
+## Installing Multiple Features
 
-Run `git apply -R` with the same patch, or `git revert` its commit if you installed several. Then rebuild and restart.
+Multiple customizations can be installed together.
+
+However, because the frontend patches may modify the same Angular component files, applying them independently can result in patch conflicts.
+
+Recommended procedure:
+
+1. Apply the first feature's backend and frontend patches.
+2. Verify the changes and commit the modifications.
+3. Apply the next feature's frontend patch using three-way merging:
+
+```bash
+git apply --3way \
+  /path/to/DSpace-item-page-customization/<feature>/dspace-angular-9.2-<feature>.patch
+```
+
+4. Resolve any conflicts.
+5. Preserve the additions from both customizations.
+
+In particular, review:
+
+- `untyped-item.component.html`
+- `untyped-item.component.ts`
+
+Ensure that the customizations coexist correctly and that only one **Full item page** button is present.
+
+Repeat the process for additional features.
+
+Apply the backend patches in the same manner when multiple backend customizations are required.
+
+After all patches have been applied, rebuild and redeploy the affected applications.
+
+## Configuration Notes
+
+### Custom Themes
+
+The frontend patches modify the default `dspace` theme.
+
+If your installation uses a custom theme:
+
+1. Review the modifications under `src/themes/dspace`.
+2. Copy the relevant changes into your custom theme.
+3. Update the theme name referenced in `untyped-item.component.ts`.
+4. Rebuild and deploy the frontend.
+
+### Usage Statistics Authorization
+
+DSpace usage statistics may be restricted by the following configuration:
+
+```properties
+usage-statistics.authorization.admin.usage = true
+```
+
+When this setting is enabled, only administrators can access the usage statistics and geographic readership map.
+
+### GeoIP Configuration
+
+The Readers by Country feature requires a GeoIP database.
+
+Configure the database location through the DSpace property:
+
+```properties
+usage-statistics.dbfile
+```
+
+Ensure that the database is accessible to the DSpace backend application.
+
+---
+
+## Removing a Customization
+
+To remove an individual customization, reverse the corresponding patch.
+
+For example:
+
+```bash
+git apply -R \
+  /path/to/DSpace-item-page-customization/<feature>/dspace-angular-9.2-<feature>.patch
+```
+
+For features with backend patches, reverse those patches as well.
+
+Alternatively, if each customization was committed separately, use Git to revert the corresponding commit:
+
+```bash
+git revert <commit-hash>
+```
+
+Rebuild and redeploy the affected applications after removing the customization.
+
+## Troubleshooting
+
+**Patch application fails**
+
+- Verify that the DSpace source code matches the expected 9.2 version.
+- Check whether local modifications affect the files targeted by the patch.
+- Use `git apply --check` before applying a patch.
+- When combining features, use `git apply --3way` and resolve conflicts carefully.
+
+**Statistics are not displayed**
+
+- Verify that DSpace usage statistics are enabled and being collected.
+- Check the usage statistics configuration.
+- Verify the administrator authorization settings.
+- Check backend logs for errors.
+
+**Geographic map is not displayed**
+
+- Verify that the GeoIP database is configured and accessible.
+- Check the `usage-statistics.dbfile` setting.
+- Verify that geographic information is available in the usage statistics.
+
+**Frontend changes are not visible**
+
+- Confirm that the frontend build completed successfully.
+- Verify that the updated frontend was deployed.
+- Clear browser caches and reload the item page.
+
+## License
+
+Please refer to the repository's license information for applicable usage and redistribution terms.
