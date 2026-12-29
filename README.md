@@ -12,6 +12,8 @@ Each customization is maintained independently and can be installed individually
 
 Displays the geographic distribution of an item's readership.
 
+![Readers by country](docs/images/readers-by-country.png)
+
 Features:
 - Interactive world map showing item page views by country.
 - Tabular presentation of page-view statistics by country.
@@ -27,6 +29,8 @@ Directory: [`readers-by-country-map/`](readers-by-country-map/)
 
 Displays the item's usage statistics directly on its item page, underneath the item thumbnail.
 
+![Item page statistics](docs/images/item-page-statistics.png)
+
 Features:
 - Total item page views.
 - Total item downloads.
@@ -39,6 +43,8 @@ Directory: [`item-page-statistics/`](item-page-statistics/)
 
 Adds a Google Scholar search button to the item page.
 
+![Google Scholar](docs/images/google-scholar.png)
+
 Features:
 - Searches Google Scholar using the item's title and first author.
 - Provides convenient access to related scholarly publications and citation information.
@@ -50,6 +56,8 @@ Directory: [`google-scholar/`](google-scholar/)
 ### 4. Share This Item
 
 Adds social sharing options to the item page.
+
+![Share this item](docs/images/share-this-item.png)
 
 Features:
 - Share item links on X, LinkedIn, and Facebook.
