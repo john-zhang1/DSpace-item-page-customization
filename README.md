@@ -2,7 +2,7 @@
 
 A collection of optional enhancements for the **DSpace 9.2 traditional item page**.
 
-This repository provides ready-to-apply patches for extending the standard DSpace item page with additional functionality, including usage statistics, geographic readership visualization, Google Scholar integration, and social sharing.
+This repository provides ready-to-apply patches for extending the standard DSpace item page with additional functionality, including usage statistics, geographic readership visualization, Google Scholar integration, social sharing, and Altmetric attention badges.
 
 Each customization is maintained independently and can be installed individually or combined with other customizations.
 
@@ -67,6 +67,24 @@ Features:
 **Implementation:** Frontend patch.
 
 Directory: [`share-this-item/`](share-this-item/)
+
+### 5. Altmetric Badge
+
+Displays an Altmetric badge showing the online attention an item has received.
+
+![Altmetric badge](docs/images/altmetric-badge.png)
+
+Features:
+- Reads the DOI from `dc.identifier.doi`; an item with several DOIs gets one badge for each.
+- Shows the Altmetric donut with its score and the sources of attention beside it.
+- Hidden when Altmetric has no mentions of the DOI; items without a DOI load nothing.
+- Can be turned off with the `item.altmetric.enabled` setting.
+
+**Requirements:** A DOI in `dc.identifier.doi`. The badge script is loaded from Altmetric's servers, so a Content Security Policy must allow those hosts.
+
+**Implementation:** Frontend patch.
+
+Directory: [`altmetric-badge/`](altmetric-badge/)
 
 ---
 

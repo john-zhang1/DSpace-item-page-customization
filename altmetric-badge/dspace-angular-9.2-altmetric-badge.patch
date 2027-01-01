@@ -1,0 +1,485 @@
+diff --git a/config/config.example.yml b/config/config.example.yml
+index ca30e90..6e08051 100644
+--- a/config/config.example.yml
++++ b/config/config.example.yml
+@@ -374,6 +374,10 @@ item:
+     undoTimeout: 10000 # 10 seconds
+   # Show the item access status label in items lists
+   showAccessStatuses: false
++  # The Altmetric badge on the item page, shown for items with a dc.identifier.doi
++  altmetric:
++    # Whether to show the badge at all. When false, Altmetric's script is not loaded.
++    enabled: true
+   bitstream:
+     # Number of entries in the bitstream list in the item view page.
+     # Rounded to the nearest size in the list of selectable sizes on the
+diff --git a/src/config/default-app-config.ts b/src/config/default-app-config.ts
+index 0e8ba02..7657d26 100644
+--- a/src/config/default-app-config.ts
++++ b/src/config/default-app-config.ts
+@@ -332,6 +332,10 @@ export class DefaultAppConfig implements AppConfig {
+     },
+     // Show the item access status label in items lists
+     showAccessStatuses: false,
++    // Altmetric badge on the item page
++    altmetric: {
++      enabled: true,
++    },
+     bitstream: {
+       // Number of entries in the bitstream list in the item view page.
+       // Rounded to the nearest size in the list of selectable sizes on the
+diff --git a/src/config/item-config.interface.ts b/src/config/item-config.interface.ts
+index 1b629bf..49b04aa 100644
+--- a/src/config/item-config.interface.ts
++++ b/src/config/item-config.interface.ts
+@@ -7,6 +7,12 @@ export interface ItemConfig extends Config {
+   // This is used to show the access status label of items in results lists
+   showAccessStatuses: boolean;
+ 
++  // The Altmetric badge on the item page, shown for items with a dc.identifier.doi.
++  altmetric: {
++    // Whether to show the badge at all. When off, Altmetric's script is not loaded.
++    enabled: boolean;
++  };
++
+   bitstream: {
+     // Number of entries in the bitstream list in the item view page.
+     // Rounded to the nearest size in the list of selectable sizes on the
+diff --git a/src/environments/environment.test.ts b/src/environments/environment.test.ts
+index c36da8c..9f4a444 100644
+--- a/src/environments/environment.test.ts
++++ b/src/environments/environment.test.ts
+@@ -282,6 +282,10 @@ export const environment: BuildConfig = {
+     },
+     // Show the item access status label in items lists
+     showAccessStatuses: false,
++    // Altmetric badge on the item page
++    altmetric: {
++      enabled: false,
++    },
+     bitstream: {
+       // Number of entries in the bitstream list in the item view page.
+       // Rounded to the nearest size in the list of selectable sizes on the
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/altmetric-badge/altmetric-badge.component.html b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/altmetric-badge/altmetric-badge.component.html
+new file mode 100644
+index 0000000..b484ebb
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/altmetric-badge/altmetric-badge.component.html
+@@ -0,0 +1,15 @@
++@if (dois.length) {
++  <div class="item-page-field">
++    <div class="simple-view-field">
++      @for (doi of dois; track doi) {
++        <div class="altmetric-embed"
++          data-badge-type="donut"
++          data-badge-details="right"
++          data-condensed="true"
++          data-hide-no-mentions="true"
++          [attr.data-doi]="doi">
++        </div>
++      }
++    </div>
++  </div>
++}
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/altmetric-badge/altmetric-badge.component.scss b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/altmetric-badge/altmetric-badge.component.scss
+new file mode 100644
+index 0000000..329e6c4
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/altmetric-badge/altmetric-badge.component.scss
+@@ -0,0 +1,3 @@
++.simple-view-field {
++  margin-bottom: 15px;
++}
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/altmetric-badge/altmetric-badge.component.spec.ts b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/altmetric-badge/altmetric-badge.component.spec.ts
+new file mode 100644
+index 0000000..82fb9a2
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/altmetric-badge/altmetric-badge.component.spec.ts
+@@ -0,0 +1,93 @@
++import { PLATFORM_ID } from '@angular/core';
++import { TestBed } from '@angular/core/testing';
++
++import { Item } from '../../../../../../../../app/core/shared/item.model';
++import { APP_CONFIG } from '../../../../../../../../config/app-config.interface';
++import {
++  ALTMETRIC_SCRIPT_URL,
++  AltmetricBadgeComponent,
++} from './altmetric-badge.component';
++
++describe('AltmetricBadgeComponent', () => {
++  let appendToHead: jasmine.Spy;
++
++  beforeEach(() => {
++    // Keep Altmetric's script out of the test page
++    appendToHead = spyOn(document.head, 'appendChild').and.callFake((node: any) => node);
++  });
++
++  function render(dois: string[], itemConfig: any = { altmetric: { enabled: true } }, platformId = 'browser'): HTMLElement {
++    TestBed.configureTestingModule({
++      imports: [AltmetricBadgeComponent],
++      providers: [
++        { provide: APP_CONFIG, useValue: { item: itemConfig } },
++      ],
++    });
++    const item = Object.assign(new Item(), {
++      metadata: {
++        'dc.identifier.doi': dois.map((value) => ({ value, language: null, authority: null, confidence: -1, place: 0 })),
++      },
++    });
++    if (platformId !== 'browser') {
++      TestBed.overrideComponent(AltmetricBadgeComponent, {
++        add: { providers: [{ provide: PLATFORM_ID, useValue: platformId }] },
++      });
++    }
++    const fixture = TestBed.createComponent(AltmetricBadgeComponent);
++    fixture.componentRef.setInput('item', item);
++    fixture.componentRef.setInput('fields', ['dc.identifier.doi']);
++    fixture.detectChanges();
++    return fixture.nativeElement;
++  }
++
++  function badgeDois(element: HTMLElement): string[] {
++    return Array.from(element.querySelectorAll('.altmetric-embed')).map((badge) => badge.getAttribute('data-doi'));
++  }
++
++  function loadedScripts(): string[] {
++    return appendToHead.calls.allArgs()
++      .map(([node]) => node)
++      .filter((node) => node.tagName === 'SCRIPT')
++      .map((node) => node.src);
++  }
++
++  it('adds a badge for each DOI and loads the Altmetric script once', () => {
++    expect(badgeDois(render(['10.1000/a', '10.1000/b']))).toEqual(['10.1000/a', '10.1000/b']);
++    expect(loadedScripts()).toEqual([ALTMETRIC_SCRIPT_URL]);
++  });
++
++  it('strips resolver addresses and prefixes from DOIs', () => {
++    expect(badgeDois(render([
++      'https://doi.org/10.1000/a',
++      'http://dx.doi.org/10.1000/b',
++      ' https://www.doi.org/10.1000/c ',
++      'doi.org/10.1000/d',
++      'doi:10.1000/e',
++      'DOI 10.1000/f',
++    ]))).toEqual(['10.1000/a', '10.1000/b', '10.1000/c', '10.1000/d', '10.1000/e', '10.1000/f']);
++  });
++
++  it('ignores values that are not DOIs', () => {
++    expect(badgeDois(render(['http://hdl.handle.net/10125/24976', '']))).toEqual([]);
++    expect(loadedScripts()).toEqual([]);
++  });
++
++  it('shows nothing and loads no script for an item without a DOI', () => {
++    expect(badgeDois(render([]))).toEqual([]);
++    expect(loadedScripts()).toEqual([]);
++  });
++
++  it('shows nothing and loads no script when disabled', () => {
++    expect(badgeDois(render(['10.1000/a'], { altmetric: { enabled: false } }))).toEqual([]);
++    expect(loadedScripts()).toEqual([]);
++  });
++
++  it('is enabled when the setting is missing', () => {
++    expect(badgeDois(render(['10.1000/a'], {}))).toEqual(['10.1000/a']);
++  });
++
++  it('does not load the script during server-side rendering', () => {
++    expect(badgeDois(render(['10.1000/a'], undefined, 'server'))).toEqual(['10.1000/a']);
++    expect(loadedScripts()).toEqual([]);
++  });
++});
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/altmetric-badge/altmetric-badge.component.ts b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/altmetric-badge/altmetric-badge.component.ts
+new file mode 100644
+index 0000000..d204349
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/altmetric-badge/altmetric-badge.component.ts
+@@ -0,0 +1,75 @@
++import { isPlatformBrowser } from '@angular/common';
++import {
++  Component,
++  Inject,
++  Input,
++  OnInit,
++  PLATFORM_ID,
++  Renderer2,
++} from '@angular/core';
++
++import { Item } from '../../../../../../../../app/core/shared/item.model';
++import {
++  APP_CONFIG,
++  AppConfig,
++} from '../../../../../../../../config/app-config.interface';
++
++/** Altmetric's loader. Each time it runs, it scans the page and fills in the badges. */
++export const ALTMETRIC_SCRIPT_URL = 'https://d1bxh8uas1mnw7.cloudfront.net/assets/embed.js';
++
++/** Finds the bare DOI in values such as `https://doi.org/10.1000/a` or `doi:10.1000/a`. */
++const DOI_PATTERN = /10\.\d{4,9}(\.\d+)*\/\S+/;
++
++/**
++ * Altmetric badge for the simple item page, one for each DOI found in the given fields.
++ *
++ * The component only renders placeholders; Altmetric's script turns them into badges in
++ * the browser, and leaves them empty for DOIs without any mentions.
++ */
++@Component({
++  selector: 'ds-altmetric-badge-field',
++  styleUrls: ['./altmetric-badge.component.scss'],
++  templateUrl: './altmetric-badge.component.html',
++  imports: [],
++})
++export class AltmetricBadgeComponent implements OnInit {
++
++  @Input() item: Item;
++
++  /** The metadata fields that hold the item's DOI */
++  @Input() fields: string[];
++
++  /** Bare DOIs (e.g. `10.2118/223373-MS`), the form Altmetric's `data-doi` expects. */
++  dois: string[] = [];
++
++  /** item.altmetric.enabled; the badge stays on when the key is absent from the config. */
++  private readonly enabled: boolean;
++
++  constructor(
++    private renderer: Renderer2,
++    @Inject(PLATFORM_ID) private platformId: string,
++    @Inject(APP_CONFIG) appConfig: AppConfig,
++  ) {
++    this.enabled = appConfig?.item?.altmetric?.enabled ?? true;
++  }
++
++  ngOnInit(): void {
++    if (!this.enabled) {
++      return;
++    }
++
++    this.dois = (this.item?.allMetadataValues(this.fields) ?? [])
++      .map((value) => value.match(DOI_PATTERN)?.[0])
++      .filter((doi) => doi !== undefined);
++
++    // The script only works in a browser (`document` is not defined during server-side
++    // rendering), and there is no reason to contact Altmetric for an item without a DOI.
++    if (this.dois.length === 0 || !isPlatformBrowser(this.platformId)) {
++      return;
++    }
++
++    const script = this.renderer.createElement('script');
++    script.src = ALTMETRIC_SCRIPT_URL;
++    this.renderer.appendChild(document.head, script);
++  }
++}
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.html b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.html
+new file mode 100644
+index 0000000..5bd64f8
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.html
+@@ -0,0 +1,115 @@
++@if (showBackButton$ | async) {
++  <ds-results-back-button [back]="back"></ds-results-back-button>
++}
++@if (iiifEnabled) {
++  <div class="row">
++    <div class="col-12">
++      <ds-mirador-viewer id="iiif-viewer"
++        [object]="object"
++        [searchable]="iiifSearchEnabled"
++        [query]="iiifQuery$ | async">
++      </ds-mirador-viewer>
++    </div>
++  </div>
++}
++
++<div class="d-flex flex-row">
++  <ds-item-page-title-field [item]="object" class="me-auto">
++  </ds-item-page-title-field>
++  <ds-dso-edit-menu></ds-dso-edit-menu>
++</div>
++<div class="row">
++  <div class="col-12 col-md-4">
++    @if (!(mediaViewer.image || mediaViewer.video)) {
++      <ds-metadata-field-wrapper [hideIfNoTextContent]="false">
++        <ds-thumbnail [thumbnail]="object?.thumbnail | async"></ds-thumbnail>
++      </ds-metadata-field-wrapper>
++    }
++    @if (mediaViewer.image || mediaViewer.video) {
++      <div class="mb-2">
++        <ds-media-viewer [item]="object"></ds-media-viewer>
++      </div>
++    }
++    <ds-item-page-file-section [item]="object"></ds-item-page-file-section>
++    <ds-item-page-date-field [item]="object"></ds-item-page-date-field>
++    <ds-metadata-representation-list class="ds-item-page-mixed-author-field"
++      [parentItem]="object"
++      [itemType]="'Person'"
++      [metadataFields]="['dc.contributor.author', 'dc.creator']"
++      [label]="'item.page.authors' | translate">
++    </ds-metadata-representation-list>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['journal.title']"
++      [label]="'item.page.journal-title'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['journal.identifier.issn']"
++      [label]="'item.page.journal-issn'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['journalvolume.identifier.name']"
++      [label]="'item.page.volume-title'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.publisher']"
++      [label]="'item.page.publisher'">
++    </ds-generic-item-page-field>
++  </div>
++  <div class="col-12 col-md-6">
++    <ds-item-page-abstract-field [item]="object"></ds-item-page-abstract-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.description']"
++      [label]="'item.page.description'">
++    </ds-generic-item-page-field>
++
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.subject']"
++      [separator]="', '"
++      [label]="'item.page.subject'">
++    </ds-generic-item-page-field>
++    <ds-generic-item-page-field [item]="object"
++      [fields]="['dc.identifier.citation']"
++      [label]="'item.page.citation'">
++    </ds-generic-item-page-field>
++    @if (geospatialItemPageFieldsEnabled) {
++      <ds-geospatial-item-page-field [item]="object"
++                                     [label]="'item.page.places'"
++                                     [pointFields]="['dcterms.spatial']"
++                                     [bboxFields]="['dcterms.spatial']"
++                                     [cluster]="true"
++      >
++      </ds-geospatial-item-page-field>
++    }
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['dc.identifier.uri']"
++      [label]="'item.page.uri'">
++    </ds-item-page-uri-field>
++    <ds-item-page-collections [item]="object"></ds-item-page-collections>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['coar.notify.endorsedBy']"
++      [label]="'item.page.endorsement'">
++    </ds-item-page-uri-field>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['datacite.relation.isReviewedBy']"
++      [label]="'item.page.review'">
++    </ds-item-page-uri-field>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['datacite.relation.isSupplementedBy']"
++      [label]="'item.page.supplemented'">
++    </ds-item-page-uri-field>
++    <ds-item-page-uri-field [item]="object"
++      [fields]="['datacite.relation.isReferencedBy']"
++      [label]="'item.page.referenced'">
++    </ds-item-page-uri-field>
++    <ds-item-page-cc-license-field [item]="object" [variant]="'full'">
++    </ds-item-page-cc-license-field>
++    <ds-altmetric-badge-field [item]="object"
++      [fields]="['dc.identifier.doi']">
++    </ds-altmetric-badge-field>
++    <div>
++      <a class="btn btn-outline-primary" [routerLink]="[itemPageRoute + '/full']" role="button" role="button" tabindex="0">
++        <i class="fas fa-info-circle"></i> {{"item.page.link.full" | translate}}
++      </a>
++    </div>
++  </div>
++</div>
+diff --git a/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.ts b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.ts
+new file mode 100644
+index 0000000..217dccc
+--- /dev/null
++++ b/src/themes/dspace/app/item-page/simple/item-types/untyped-item/untyped-item.component.ts
+@@ -0,0 +1,64 @@
++import { AsyncPipe } from '@angular/common';
++import {
++  ChangeDetectionStrategy,
++  Component,
++} from '@angular/core';
++import { RouterLink } from '@angular/router';
++import { TranslateModule } from '@ngx-translate/core';
++
++import { Context } from '../../../../../../../app/core/shared/context.model';
++import { Item } from '../../../../../../../app/core/shared/item.model';
++import { ViewMode } from '../../../../../../../app/core/shared/view-mode.model';
++import { CollectionsComponent } from '../../../../../../../app/item-page/field-components/collections/collections.component';
++import { ThemedMediaViewerComponent } from '../../../../../../../app/item-page/media-viewer/themed-media-viewer.component';
++import { MiradorViewerComponent } from '../../../../../../../app/item-page/mirador-viewer/mirador-viewer.component';
++import { ThemedFileSectionComponent } from '../../../../../../../app/item-page/simple/field-components/file-section/themed-file-section.component';
++import { ItemPageAbstractFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/abstract/item-page-abstract-field.component';
++import { ItemPageCcLicenseFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/cc-license/item-page-cc-license-field.component';
++import { ItemPageDateFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/date/item-page-date-field.component';
++import { GenericItemPageFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/generic/generic-item-page-field.component';
++import { GeospatialItemPageFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/geospatial/geospatial-item-page-field.component';
++import { ThemedItemPageTitleFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/title/themed-item-page-field.component';
++import { ItemPageUriFieldComponent } from '../../../../../../../app/item-page/simple/field-components/specific-field/uri/item-page-uri-field.component';
++import { UntypedItemComponent as BaseComponent } from '../../../../../../../app/item-page/simple/item-types/untyped-item/untyped-item.component';
++import { ThemedMetadataRepresentationListComponent } from '../../../../../../../app/item-page/simple/metadata-representation-list/themed-metadata-representation-list.component';
++import { DsoEditMenuComponent } from '../../../../../../../app/shared/dso-page/dso-edit-menu/dso-edit-menu.component';
++import { MetadataFieldWrapperComponent } from '../../../../../../../app/shared/metadata-field-wrapper/metadata-field-wrapper.component';
++import { listableObjectComponent } from '../../../../../../../app/shared/object-collection/shared/listable-object/listable-object.decorator';
++import { ThemedResultsBackButtonComponent } from '../../../../../../../app/shared/results-back-button/themed-results-back-button.component';
++import { ThemedThumbnailComponent } from '../../../../../../../app/thumbnail/themed-thumbnail.component';
++import { AltmetricBadgeComponent } from './altmetric-badge/altmetric-badge.component';
++
++@listableObjectComponent(Item, ViewMode.StandalonePage, Context.Any, 'dspace')
++@Component({
++  selector: 'ds-untyped-item',
++  styleUrls: [
++    '../../../../../../../app/item-page/simple/item-types/untyped-item/untyped-item.component.scss',
++  ],
++  templateUrl: './untyped-item.component.html',
++  changeDetection: ChangeDetectionStrategy.OnPush,
++  imports: [
++    AltmetricBadgeComponent,
++    AsyncPipe,
++    CollectionsComponent,
++    DsoEditMenuComponent,
++    GenericItemPageFieldComponent,
++    GeospatialItemPageFieldComponent,
++    ItemPageAbstractFieldComponent,
++    ItemPageCcLicenseFieldComponent,
++    ItemPageDateFieldComponent,
++    ItemPageUriFieldComponent,
++    MetadataFieldWrapperComponent,
++    MiradorViewerComponent,
++    RouterLink,
++    ThemedFileSectionComponent,
++    ThemedItemPageTitleFieldComponent,
++    ThemedMediaViewerComponent,
++    ThemedMetadataRepresentationListComponent,
++    ThemedResultsBackButtonComponent,
++    ThemedThumbnailComponent,
++    TranslateModule,
++  ],
++})
++export class UntypedItemComponent extends BaseComponent {
++}
+diff --git a/src/themes/dspace/eager-theme.module.ts b/src/themes/dspace/eager-theme.module.ts
+index 233b08c..6117263 100644
+--- a/src/themes/dspace/eager-theme.module.ts
++++ b/src/themes/dspace/eager-theme.module.ts
+@@ -5,13 +5,16 @@ import { RootModule } from '../../app/root.module';
+ import { HeaderComponent } from './app/header/header.component';
+ import { HeaderNavbarWrapperComponent } from './app/header-nav-wrapper/header-navbar-wrapper.component';
+ import { HomeNewsComponent } from './app/home-page/home-news/home-news.component';
++import { UntypedItemComponent } from './app/item-page/simple/item-types/untyped-item/untyped-item.component';
+ import { NavbarComponent } from './app/navbar/navbar.component';
+ 
+ /**
+  * Add components that use a custom decorator to ENTRY_COMPONENTS as well as DECLARATIONS.
+  * This will ensure that decorator gets picked up when the app loads
+  */
+-const ENTRY_COMPONENTS = [];
++const ENTRY_COMPONENTS = [
++  UntypedItemComponent,
++];
+ 
+ const DECLARATIONS = [
+   ...ENTRY_COMPONENTS,
